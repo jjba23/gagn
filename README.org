@@ -55,6 +55,9 @@ standalone Nix package, Guix package and development shell.  WheLK carries a
 pinned source snapshot of this crate under `rust/vendor/bibelot`, so the host
 can build offline without a sibling checkout.
 
+The Guix package needs Rust 1.92, so build it with the pinned channel:
+`guix time-machine --channels=channels.scm -- build -f guix.scm`.
+
 ## The host contract
 
 `bibelot::Widgets::build` takes the GTK application, the typed card configs, a
