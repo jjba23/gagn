@@ -11,6 +11,15 @@ unset CDPATH
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 root=$PWD
+smoke_dir=
+
+cleanup() {
+  if [[ -n "$smoke_dir" ]]; then
+    rm -rf "$smoke_dir"
+  fi
+}
+
+trap cleanup EXIT
 
 usage() {
   cat <<'EOF'
@@ -109,12 +118,10 @@ verify() {
   cargo clippy --all-targets --locked -- -D warnings
   cargo test --locked
 
-  local tmp
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/bibelot-smoke.XXXXXX")
-  trap 'rm -rf "$tmp"' RETURN
+  smoke_dir=$(mktemp -d "${TMPDIR:-/tmp}/bibelot-smoke.XXXXXX")
 
-  scripts/install.sh --prefix=/usr --destdir="$tmp/dest" --no-build
-  [[ -f "$tmp/dest/usr/share/guile/site/3.0/bibelot/theme.scm" ]] ||
+  scripts/install.sh --prefix=/usr --destdir="$smoke_dir/dest" --no-build
+  [[ -f "$smoke_dir/dest/usr/share/guile/site/3.0/bibelot/theme.scm" ]] ||
     die "the staged Scheme module is missing"
 
   if command -v nix-build >/dev/null 2>&1; then
