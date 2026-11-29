@@ -120,9 +120,13 @@ verify() {
 
   smoke_dir=$(mktemp -d "${TMPDIR:-/tmp}/bibelot-smoke.XXXXXX")
 
-  scripts/install.sh --prefix=/usr --destdir="$smoke_dir/dest" --no-build
+  scripts/install.sh --prefix=/usr --destdir="$smoke_dir/dest"
+  [[ -x "$smoke_dir/dest/usr/bin/bibelot" ]] ||
+    die "the staged program is missing"
+  [[ -f "$smoke_dir/dest/usr/share/guile/site/3.0/bibelot/config.scm" ]] ||
+    die "the staged settings language is missing"
   [[ -f "$smoke_dir/dest/usr/share/guile/site/3.0/bibelot/theme.scm" ]] ||
-    die "the staged Scheme module is missing"
+    die "the staged Scheme theme is missing"
 
   if command -v nix-build >/dev/null 2>&1; then
     nix-build -E 'with import <nixpkgs> {}; callPackage ./default.nix {}' \

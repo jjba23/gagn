@@ -4,7 +4,7 @@
 
 [package]
 name = "bibelot"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
@@ -14,6 +14,12 @@ publish = false
 [lib]
 name = "bibelot"
 path = "src/lib.rs"
+
+# The shell starts the cards as a program now, so the crate builds one as well
+# as the library a host may still link.
+[[bin]]
+name = "bibelot"
+path = "src/main.rs"
 
 [dependencies]
 gtk4 = { version = "0.11.5", features = ["v4_18"] }
@@ -27,9 +33,14 @@ pkg-config = "0.3"
 [dev-dependencies]
 tempfile = "3"
 
-# Guile is global and thread-affine, so its test binary has its own main
+# Guile is global and thread-affine, so its test binaries have their own main
 # instead of libtest's worker threads.
 [[test]]
 name = "theme"
 path = "tests/theme.rs"
+harness = false
+
+[[test]]
+name = "config"
+path = "tests/config.rs"
 harness = false

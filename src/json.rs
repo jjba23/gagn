@@ -3,13 +3,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright © Josep Bigorra <jjbigorra@gmail.com>
 
-//! A small JSON reader, ported from `util/json.c`.
+//! A small JSON reader and writer, ported from `util/json.c`.
 //!
 //! niri's IPC answers (`niri msg -j workspaces`) are JSON, and the shell has no
 //! JSON library to lean on: adding one for three fields would be a dependency
 //! the build does not otherwise need.  This reader is deliberately small -- the
 //! subset an IPC answer uses -- and owns its tree: a [`Json`] value contains its
 //! children, and lookups return references into it.
+//!
+//! The writer half exists for the control bus.  A card program is given the
+//! shell's socket and has to say `hello` and answer with a request of its own,
+//! which means writing one compact line of JSON; [`Json::line`] is that line,
+//! and the shapes it renders are exactly the ones the reader accepts.
 
 use std::fmt;
 
@@ -85,6 +90,16 @@ impl Json {
         }
     }
 
+    /// The value as an integer, and only when it is one: `340` is an integer in
+    /// a settings snapshot and `0.94` is not, which is how an option keeps the
+    /// type the settings file gave it.
+    pub fn as_i64(&self) -> Option<i64> {
+        self.as_f64()
+            .filter(|value| value.is_finite() && value.fract() == 0.0)
+            .filter(|value| value.abs() <= 9_007_199_254_740_992.0)
+            .map(|value| value as i64)
+    }
+
     pub fn is_null(&self) -> bool {
         matches!(self, Self::Null)
     }
@@ -136,6 +151,165 @@ impl Json {
     pub fn get_number(&self, key: &str, fallback: f64) -> f64 {
         self.get(key).and_then(Json::as_f64).unwrap_or(fallback)
     }
+
+    /// The compact one-line encoding: what the bus writes and what a snapshot
+    /// file reads as.
+    pub fn render(&self) -> String {
+        let mut out = String::new();
+
+        self.write(&mut out);
+
+        out
+    }
+
+    /// The value with the frame's newline, ready to be written to a socket.
+    pub fn line(&self) -> String {
+        let mut rendered = self.render();
+
+        rendered.push('\n');
+
+        rendered
+    }
+
+    fn write(&self, out: &mut String) {
+        match self {
+            Self::Null => out.push_str("null"),
+            Self::Bool(true) => out.push_str("true"),
+            Self::Bool(false) => out.push_str("false"),
+            Self::Number(number) => write_number(out, *number),
+            Self::String(text) => write_string(out, text),
+            Self::Array(values) => {
+                out.push('[');
+
+                for (index, value) in values.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+
+                    value.write(out);
+                }
+
+                out.push(']');
+            }
+            Self::Object(entries) => {
+                out.push('{');
+
+                for (index, (key, value)) in entries.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+
+                    write_string(out, key);
+                    out.push(':');
+                    value.write(out);
+                }
+
+                out.push('}');
+            }
+        }
+    }
+
+    /// A JSON object from `(key, value)` pairs, in the order given.  Key order
+    /// is kept because a frame someone reads in a log should look like the
+    /// frame the protocol documents.
+    pub fn object_of(entries: Vec<(&str, Json)>) -> Self {
+        Self::Object(
+            entries
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value))
+                .collect(),
+        )
+    }
+}
+
+impl From<&str> for Json {
+    fn from(value: &str) -> Self {
+        Self::String(value.to_owned())
+    }
+}
+
+impl From<String> for Json {
+    fn from(value: String) -> Self {
+        Self::String(value)
+    }
+}
+
+impl From<bool> for Json {
+    fn from(value: bool) -> Self {
+        Self::Bool(value)
+    }
+}
+
+impl From<i64> for Json {
+    fn from(value: i64) -> Self {
+        Self::Number(value as f64)
+    }
+}
+
+impl From<i32> for Json {
+    fn from(value: i32) -> Self {
+        Self::Number(f64::from(value))
+    }
+}
+
+impl From<u32> for Json {
+    fn from(value: u32) -> Self {
+        Self::Number(f64::from(value))
+    }
+}
+
+impl From<u64> for Json {
+    fn from(value: u64) -> Self {
+        Self::Number(value as f64)
+    }
+}
+
+impl From<usize> for Json {
+    fn from(value: usize) -> Self {
+        Self::Number(value as f64)
+    }
+}
+
+impl From<f64> for Json {
+    fn from(value: f64) -> Self {
+        Self::Number(value)
+    }
+}
+
+/// A finite number is written as an integer when it has no fraction, so a
+/// reader never sees `340.0` where the settings file wrote `340`.  A number
+/// JSON cannot represent -- a non-finite one -- is written as `null` rather
+/// than as `NaN`, which no reader would parse.
+fn write_number(out: &mut String, number: f64) {
+    if !number.is_finite() {
+        out.push_str("null");
+    } else if number.fract() == 0.0 && number.abs() <= 9_007_199_254_740_992.0 {
+        out.push_str(&format!("{}", number as i64));
+    } else {
+        out.push_str(&format!("{number}"));
+    }
+}
+
+fn write_string(out: &mut String, text: &str) {
+    out.push('"');
+
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{0008}' => out.push_str("\\b"),
+            '\u{000c}' => out.push_str("\\f"),
+            character if (character as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", character as u32));
+            }
+            character => out.push(character),
+        }
+    }
+
+    out.push('"');
 }
 
 struct Parser<'a> {
@@ -411,5 +585,73 @@ impl Parser<'_> {
         }
 
         Some(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_renders_as_one_compact_line() {
+        let frame = Json::object_of(vec![
+            ("id", Json::from(7)),
+            ("method", Json::from("hello")),
+            (
+                "params",
+                Json::object_of(vec![("role", Json::from("widgets"))]),
+            ),
+        ]);
+
+        assert_eq!(
+            frame.line(),
+            "{\"id\":7,\"method\":\"hello\",\"params\":{\"role\":\"widgets\"}}\n"
+        );
+    }
+
+    #[test]
+    fn a_whole_number_keeps_the_shape_the_settings_file_wrote() {
+        assert_eq!(Json::from(340).render(), "340");
+        assert_eq!(Json::from(0.94).render(), "0.94");
+        // JSON cannot carry a non-finite number, and `NaN` is not JSON.
+        assert_eq!(Json::from(f64::NAN).render(), "null");
+    }
+
+    #[test]
+    fn what_is_written_is_read_back_unchanged() {
+        let value = Json::Object(vec![
+            (
+                "text".to_owned(),
+                Json::String("a \"quote\"\tand \\".to_owned()),
+            ),
+            ("control".to_owned(), Json::String("\u{1}".to_owned())),
+            (
+                "values".to_owned(),
+                Json::Array(vec![Json::Null, Json::Bool(false)]),
+            ),
+        ]);
+
+        assert_eq!(
+            Json::parse(&value.render()),
+            Ok(Json::Object(vec![
+                (
+                    "text".to_owned(),
+                    Json::String("a \"quote\"\tand \\".to_owned())
+                ),
+                ("control".to_owned(), Json::String("\u{1}".to_owned())),
+                (
+                    "values".to_owned(),
+                    Json::Array(vec![Json::Null, Json::Bool(false)])
+                ),
+            ]))
+        );
+    }
+
+    #[test]
+    fn only_a_whole_number_is_an_integer() {
+        assert_eq!(Json::from(340).as_i64(), Some(340));
+        assert_eq!(Json::from(-2).as_i64(), Some(-2));
+        assert_eq!(Json::from(0.94).as_i64(), None);
+        assert_eq!(Json::Bool(true).as_i64(), None);
     }
 }

@@ -1,0 +1,84 @@
+#+title: Changelog and News 📰
+#+author: Josep Bigorra
+#+email: jjbigorra@gmail.com
+#+options: toc:nil
+
+All notable changes to bibelot. Changes are listed per release (tag), and within each release under what was added, changed, fixed or verified.
+
+This project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
+
+*[Unreleased]
+
+** v0.3.0 (2026-11-29)
+
+*** Added
+
+- *The cards configure themselves from Scheme.*  Bibelot reads its own
+  =$XDG_CONFIG_HOME/bibelot/settings.scm= (or =--config PATH=) with libguile and
+  says what the desktop is in the same language the shell used to evaluate for
+  it.  =(bibelot config)= exports the entry point, the skin and one constructor
+  per card kind, all of which return the plain alists
+  =bibelot::WidgetConfig::from_alist= already decodes -- so a snapshot a shell
+  wrote and a file bibelot read are the same desktop.
+- *A settings file can name every card.*  =(use-modules (bibelot config))=,
+  then =(bibelot! #:skin (skin ...) #:widgets (list (weather ...) (clock)))=
+  with sixteen kinds: clock, calendar, weather, battery, notes, reminders,
+  world-clock, stocks, now-playing, visualizer, media, photos, files, news,
+  system and custom.  A card's kind-specific keys travel in its =options= alist
+  exactly as the shell wrote them, so nothing a card reads is out of reach.
+- *=--print-cards=* prints the decoded cards and the material they wear and
+  exits, without a display: the same decode the program makes before it builds
+  a surface, which is what makes a settings file testable on a machine with no
+  compositor.
+- The settings file is watched: saving it redraws the cards, with no shell to
+  announce the change.
+- =tests/config.rs= runs without a harness, because Guile is global and
+  thread-affine, and covers a full configuration, the built-in defaults, a file
+  that raises, a key the language does not know, and every card kind.
+
+*** Changed
+
+- *Neither =--bus= nor =--settings= is required any more.*  A shell that starts
+  bibelot still passes both and everything it sends is answered as before; a
+  session that starts it with its own settings file passes neither, and no
+  socket is opened when none is named.  The snapshot still wins when a shell
+  wrote one: it evaluated the same settings and applied the user's GUI
+  overrides to them.
+- The card state file is keyed on the settings file when the configuration came
+  from Scheme (=widgets-settings.ini=), which is what keeps a card's dragged
+  position across a restart now that the cards have a settings file of their
+  own again.
+- *One Guile runtime, two modules.*  =(bibelot theme)= and =(bibelot config)=
+  are read through the same handle, started once on the main thread; a second
+  handle would be a Guile-level error, and two runtimes would see two module
+  states.
+- The Scheme loader list is one function: =BIBELOT_SCHEME_DIR=, the installed
+  prefix, the checkout of a debug build and =/usr/share/guile/site/3.0=, never
+  the working directory.  Both modules are therefore always found in the same
+  places.
+- =scripts/install.sh= installs the program as well as the modules (a program
+  that looks for =(bibelot config)= in its own prefix needs to be there), and
+  the Nix and Guix packages stage =config.scm= beside =theme.scm=.
+
+*** Fixed
+
+- A reload of the program's own settings no longer short-circuits on an
+  unchanged generation: the shell's generation is not a thing a Scheme file has,
+  so every save is read.  A snapshot from a shell still ignores a =config-changed=
+  that names the generation already drawn.
+
+*** Verified
+
+- =cargo fmt --all=, =cargo clippy --all-targets --offline -- -D warnings=,
+  =cargo test --offline= (including the new harness-less config test), and a
+  =--print-cards= smoke run against a temporary settings file with no display.
+
+** v0.2.0
+
+*** Changed
+
+- The cards became a program of their own: WheLK evaluates the settings, places
+  every card and writes =widgets.json=, then starts
+  =bibelot --bus SOCKET --settings FILE= and talks to it over the control bus.
+  The =(bibelot theme)= module moved into this process, and the card engine
+  stopped being linked into the shell.

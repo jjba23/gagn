@@ -14,7 +14,7 @@
 
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "bibelot";
-  version = "0.1.0";
+  version = "0.3.0";
 
   src = lib.cleanSourceWith {
     src = ./.;
@@ -40,8 +40,9 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   doCheck = true;
 
-  # bibelot is a library and a Scheme module, not a program.  The card tests do
-  # not map a window, so they need no compositor; Guile is a link dependency.
+  # The card tests do not map a window, so they need no compositor; Guile is a
+  # link dependency, and the (bibelot config) and (bibelot theme) tests read the
+  # modules from this checkout.
   checkPhase = ''
     runHook preCheck
 
@@ -56,9 +57,11 @@ rustPlatform.buildRustPackage (finalAttrs: {
   installPhase = ''
     runHook preInstall
 
+    install -Dm755 target/release/bibelot $out/bin/bibelot
     install -d $out/share/guile/site/3.0
     cp -R scheme/bibelot $out/share/guile/site/3.0/bibelot
     install -Dm644 README.org $out/share/doc/bibelot/README.org
+    install -Dm644 NEWS.org $out/share/doc/bibelot/NEWS.org
     install -Dm644 docs/widgets.org $out/share/doc/bibelot/widgets.org
     install -Dm644 LICENSE $out/share/licenses/bibelot/LICENSE
 
@@ -66,7 +69,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
   '';
 
   meta = with lib; {
-    description = "Floating desktop widget cards in Rust, GTK4 and Guile Scheme";
+    description = "Floating desktop widget cards, a program in Rust, GTK4 and Guile Scheme";
     homepage = "https://github.com/jjba23/bibelot";
     license = licenses.mit;
     platforms = platforms.linux;

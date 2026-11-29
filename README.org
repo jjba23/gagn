@@ -7,10 +7,11 @@ be looked at and picked up, not to hold the desk together.  These are the cards
 that float over a Wayland desktop -- a clock, the weather, a note -- and the
 machinery that keeps them placed, refreshed and skinned.
 
-This is the widget engine split out of [[https://github.com/jjba23/whelk][whelk]].  Whelk remains the host: it
-owns the settings language, the application and the first bar's palette.  The
-cards, their readings, their placement file and their own Scheme theme live
-here.
+This is the widget engine split out of [[https://github.com/jjba23/whelk][whelk]].  The cards, their readings,
+their placement file and their own Scheme configuration live here, and since the
+split they run in their own process.  A shell may start them with a snapshot of
+the cards it placed; a session with no shell starts them with their own Scheme
+settings file.  Either way the cards need no shell to be drawn.
 
 ## What it does
 
@@ -26,7 +27,11 @@ here.
 - The readings themselves: sysfs batteries, `/proc` CPU and memory, MPRIS
   players, cava frames, Open-Meteo weather, Yahoo quotes, RSS/Atom news, photo
   folders, the recent-documents XBEL and the reminders model.
+- Its own settings language: `(bibelot config)` names the cards and the skin in
+  Scheme, and the file is watched, so a save redraws the desktop.
 - A Scheme theme for the card's structural values and a final stylesheet.
+- Its own connection to the shell: hello, a reload on every new snapshot
+  generation, show/hide, and an exit when the shell goes away.
 
 ## Build and test
 
@@ -37,11 +42,285 @@ needed.
 cargo build
 cargo test
 cargo fmt --check
+cargo clippy --all-targets -- -D warnings
 ```
 
 The GTK cards themselves need a Wayland session; the suite covers the data,
-geometry, state, theme and the Scheme module without one.  A card can be tried
-inside whelk, which is its intended host.
+geometry, state, theme, the settings language, snapshot decoding and the bus
+client without one.  `tests/config.rs` and `tests/theme.rs` have no libtest
+harness, because Guile is global and thread-affine: each binary has its own
+`main` and one runtime.  A card can be tried by letting whelk start it, or the
+cards without a shell by `bibelot --config ...`; `--print-cards` is the same
+decode without a display.
+
+## Running it
+
+A shell starts the cards with the socket it answers on and the snapshot it
+wrote:
+
+```sh
+bibelot --bus /run/user/1000/whelk/bus.sock --settings /run/user/1000/whelk/widgets.json
+```
+
+A session with no shell starts them with its own settings file, or with nothing
+at all:
+
+```sh
+bibelot --config ~/.config/bibelot/settings.scm
+```
+
+| Flag | What it is |
+| --- | --- |
+| `--bus SOCKET` | join the shell's control socket; no socket is opened when the flag is left out |
+| `--settings FILE` | the `widgets.json` snapshot to draw (`$WHELK_RUNTIME_DIR/widgets.json`) |
+| `--config FILE` | this program's own Scheme settings (`$XDG_CONFIG_HOME/bibelot/settings.scm`) |
+| `--print-cards` | print the decoded cards and skin and exit, with no display |
+| `--version`, `-V` | print the version and exit |
+| `--help`, `-h` | print the usage and exit |
+
+The cards are read from `--settings` when that file exists, from `--config` when
+it does not, and from a desktop with no cards and the built-in skin when neither
+does.  A snapshot wins over the settings file because a shell that wrote one
+evaluated the same settings and applied the user's GUI overrides to them.
+
+A save of the settings file redraws the cards without anything having to
+announce it; a shell's snapshot is re-read when the shell announces its new
+generation.  A file that is missing, unreadable, or in a version this program
+does not know is reported on stderr and the cards already on screen stay.
+Nothing about a bad file ends the program.
+
+## The settings file
+
+The cards' own settings are Scheme, evaluated by this program with libguile:
+`$XDG_CONFIG_HOME/bibelot/settings.scm` (normally
+`~/.config/bibelot/settings.scm`), or `--config PATH`.  Nothing else is needed to
+draw a desktop -- no shell, no snapshot, no JSON.  A complete file:
+
+```scheme
+(use-modules (bibelot config))
+
+(bibelot!
+ #:skin (skin #:background "#181b22"
+              #:radius 12
+              #:accent "#7aa2f7"
+              #:frost (frost #:enabled #t #:tint "#101418" #:opacity 0.5))
+ #:widgets
+ (list (weather #:x 40 #:y 64 #:width 340 #:height 220
+                #:monitor "default"
+                #:size 'medium
+                #:anchor 'top-left
+                #:latitude 52.52
+                #:longitude 13.4
+                #:location "Berlin"
+                #:units "metric"
+                #:forecast-days 3)
+       (clock #:x 40 #:y 296
+              #:size 'large
+              #:style 'digital
+              #:format "%H:%M"
+              #:show-seconds? #f)
+       (notes #:x 40 #:y 640 #:file "/home/joe/notes.md" #:title "Notes")
+       (reminders #:x 2400 #:y 64
+                  #:anchor 'top-right
+                  #:items "Water the plants,Read the manual")))
+```
+
+`(bibelot-snapshot->alist)` returns what that said, as the alist the Rust side
+decodes -- the same shape `shell-widgets->alists` produced when a shell
+evaluated the settings, so a card is one card whichever half wrote it.
+
+### `(bibelot! ...)`
+
+The entry point, and the only form a settings file has to call.
+
+| Key | Default | What it is |
+| --- | --- | --- |
+| `#:skin` | `(skin)` | the material every card wears |
+| `#:widgets` | `'()` | the cards, as a list of constructors |
+
+Every keyword is optional: `(bibelot! #:skin (skin))` is a desktop with no cards
+and the built-in material, which is what a file that says nothing draws.
+
+### `(skin ...)`
+
+The material.  Every default is the value `bibelot::Skin::default` holds, so a
+file that names one key changes one thing.
+
+| Key | Default | What it is |
+| --- | --- | --- |
+| `#:foreground` | `#f` | text colour; `#f` is "the card names no such colour" |
+| `#:background` | `"#181b22"` | card colour |
+| `#:accent` | `#f` | the colour a reading uses for emphasis |
+| `#:border-color` | `#f` | the hairline around the card |
+| `#:radius` | `12` | corner radius in pixels |
+| `#:opacity` | `0.94` | card opacity, `0`..`1` |
+| `#:blur` | `0` | pixels of backdrop the compositor is asked for |
+| `#:shine` | `0.0` | the sweep of light across the top, `0`..`1` |
+| `#:reflection` | `0.0` | the reflection under the card, `0`..`1` |
+| `#:flare` | `0.0` | the glow at a corner, `0`..`1` |
+| `#:font` | `#f` | a CSS font description such as `"Inter 11"` |
+| `#:font-size` | `#f` | a CSS font size such as `"13px"` |
+| `#:frost` | `(frost)` | the frosted-glass finish |
+
+`(frost ...)` is the finish a card is drawn with, and its defaults are the ones
+`bibelot::Frost::default` holds:
+
+| Key | Default | What it is |
+| --- | --- | --- |
+| `#:enabled` | `#f` | whether the finish is painted |
+| `#:tint` | `""` | the colour laid over the card's own; empty keeps its own |
+| `#:opacity` | `0.62` | the tint's alpha |
+| `#:warmth` | `0.35` | how strongly the warm gradients show |
+| `#:grain` | `0.06` | the grain that keeps a blurred backdrop from banding |
+| `#:highlight` | `0.30` | the hairline along the top edge |
+| `#:shadow` | `0.35` | the soft shadow under a floating card |
+
+### Cards
+
+Sixteen constructors: `clock`, `calendar`, `weather`, `battery`, `notes`,
+`reminders`, `world-clock`, `stocks`, `now-playing`, `visualizer`, `media`,
+`photos`, `files`, `news`, `system` and `custom`.  A kind this build has no
+constructor for is still expressible with `(card 'kind #:option value ...)`.
+
+Every card takes the same placement keys:
+
+| Key | Default | What it is |
+| --- | --- | --- |
+| `#:x` | `48` | distance from the anchor's left (or right) edge, in pixels |
+| `#:y` | `64` | distance from the anchor's top (or bottom) edge, in pixels |
+| `#:width` | the kind's standard width | pixels |
+| `#:height` | the kind's standard height | pixels |
+| `#:monitor` | `"default"` | `"default"` or a connector name such as `"DP-1"` |
+| `#:size` | `'medium` | `'small`, `'medium` or `'large`; scales the kind's standard size when the card names no pixels |
+| `#:anchor` | `'top-left` | `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom` or `bottom-right` |
+| `#:options` | `'()` | an alist of the card's own keys; it wins over the flat keywords |
+
+A card that names no size takes its kind's standard size:
+
+| Kind | Size | Kind | Size |
+| --- | --- | --- | --- |
+| clock | 220 × 240 | stocks | 340 × 280 |
+| calendar | 340 × 330 | now-playing | 340 × 220 |
+| weather | 340 × 220 | visualizer | 360 × 220 |
+| battery | 240 × 180 | media | 360 × 260 |
+| notes | 340 × 260 | photos | 280 × 260 |
+| reminders | 340 × 300 | files | 320 × 260 |
+| world-clock | 260 × 260 | news | 340 × 300 |
+| system | 280 × 280 | custom | 320 × 220 |
+
+Every card also reads these, in its `options` alist:
+
+| Key | What it is |
+| --- | --- |
+| `#:title` | the header's text, instead of the kind's own |
+| `#:tooltip` | hover text |
+| `#:css` | rules added to this card's own stylesheet |
+| `#:interval` | refresh cadence in seconds; `0` paints once |
+| `#:header?` | `#f` draws the card without its header |
+| `#:transparent?` | `#t` drops the background, border and shadow |
+| `#:on-click`, `#:on-click-middle`, `#:on-click-right` | a command to run |
+| `#:on-scroll-up`, `#:on-scroll-down` | a command to run |
+| `#:foreground`, `#:background`, `#:accent`, `#:opacity`, `#:blur`, `#:radius`, `#:shine`, `#:reflection`, `#:flare` | the skin keys above, for this card only |
+
+The keys that belong to one kind:
+
+| Kind | Keys | What they mean |
+| --- | --- | --- |
+| clock | `#:style`, `#:format`, `#:date-format`, `#:show-seconds?`, `#:timezone` | `'digital` for a digital face; two `strftime` patterns; the face's zone |
+| calendar | `#:show-week-numbers?` | an ISO week column |
+| weather | `#:latitude`, `#:longitude`, `#:location`, `#:units`, `#:forecast-days` | the place, `"metric"` or `"imperial"`, and how many days under today |
+| battery | `#:device`, `#:warning`, `#:critical` | a sysfs device name and two percentages that colour the reading |
+| notes | `#:file`, `#:text` | the file to show, else the text, else what to write |
+| reminders | `#:items` | comma or newline separated; `[x] ` marks a row done |
+| world-clock | `#:cities`, `#:day-night?` | `"Name=Zone"` entries separated by commas; a day/night mark |
+| stocks | `#:symbols` | tickers separated by commas |
+| now-playing, media | `#:player` | the MPRIS player to follow, by name |
+| visualizer | `#:bars`, `#:framerate`, `#:mirror?`, `#:peaks?` | the cava columns, its frame rate, and two marks |
+| photos | `#:path`, `#:paths`, `#:limit` | a folder, several folders, and how many pictures |
+| files | `#:limit` | how many recent documents |
+| news | `#:feeds`, `#:url`, `#:limit` | RSS/Atom feeds and how many headlines |
+| system | none | the machine's own readings; no options |
+| custom | `#:exec`, `#:empty`, `#:interval` | the command to run, what to say when it prints nothing, and its cadence |
+
+A key nothing owns is not an error: it travels into the card's `options` alist
+and the card ignores it, so a settings file written for a newer bibelot still
+draws.  A card with no kind, or a row that is not a card at all, is left out
+rather than drawn empty.
+
+`--print-cards` is how a settings file is checked without a compositor:
+
+```sh
+bibelot --print-cards --config ~/.config/bibelot/settings.scm
+```
+
+It prints the decoded cards, their options and the material they wear, and exits.
+
+## The control bus
+
+The protocol is =docs/ipc.org= in the whelk repository: one JSON object per
+line, in both directions, over the session's Unix socket.  `src/client.rs` is
+the whole client; it reads the socket on its own thread and hands the frames to
+the GTK main loop in the order they arrived, so an event that arrives while the
+program is busy is late, never lost, and a dead socket never blocks a paint.
+
+What bibelot sends:
+
+| Frame | When |
+| --- | --- |
+| `{"method":"hello","params":{"role":"widgets"}}` | on every connection, including every reconnection |
+
+The shell's own vocabulary is open to the program (=ping=, =command=,
+=clipboard.*=, =menu.*=, =preference.set=); the cards need none of it yet.
+Replies are matched by the request's `id`, and a refused request is a line on
+stderr, never a state to unwind.
+
+What bibelot acts on:
+
+| Event | What it does |
+| --- | --- |
+| `config-changed` | re-read the source and rebuild; a shell's snapshot only when the generation moved |
+| `widgets.toggle` | hide every card, or show them again |
+| `widgets.show` | show every card |
+| `widgets.hide` | hide every card |
+| `quit` | exit |
+
+A hidden card keeps its surface and its timers, so showing it again is instant.
+A rebuild only replaces what changed: `Widgets::build` keeps the cards it
+already has when the configuration, the material, the theme, the outputs and
+the state file are the same, because a settings save must not restart a note's
+file watch or a player's MPRIS subscription.
+
+If the socket is gone -- the shell is restarting -- the client says so once and
+tries again after 100 ms, doubling to two seconds while the shell stays away.
+The cards already drawn stay on the desktop throughout.
+
+## The snapshot
+
+A snapshot is one of the two ways the cards learn what they are.  The shell
+writes three of them into its runtime directory; bibelot reads =widgets.json=,
+which starts with `{"version":1,"generation":N,"whelk":"X.Y.Z"}` and carries the
+cards, the first bar's skin (frosted-glass finish included) and the generation
+that reload is keyed by.  `src/document.rs` decodes it:
+
+- a version other than 1 is refused, and the error names the version it saw;
+- the geometry, monitor, size family and anchor of every card become a
+  `bibelot::WidgetConfig`;
+- an option keeps the type the settings file gave it: a boolean, a whole number
+  as `SchemeValue::Integer`, another number as `SchemeValue::Number`, a string
+  as `Text`, an array as `List`, an object as `Alist` and `null` as `Other`;
+- a key the document does not carry falls back to the built-in default, and a
+  key the shell wrote as `null` is the bar saying it named no such colour, so
+  the card keeps its own;
+- unknown keys are ignored, in the document and inside the skin alike.
+
+The other way is the settings file above, and it produces the *same*
+`bibelot::document::Snapshot`: `src/settings.rs` reads `(bibelot config)` through
+the process's one Guile runtime, `document::card_from_alist` and
+`document::skin_from_alist` decode each row with the rules on this page, and the
+generation is 0 because a file has no shell generation.  Whichever way a
+desktop arrived, `Widgets::build` sees the same types.
+
+The theme is deliberately not in either of them; see below.
 
 ## Install
 
@@ -49,26 +328,45 @@ inside whelk, which is its intended host.
 scripts/install.sh --prefix=/usr/local
 ```
 
-The installer stages `(bibelot theme)` and the documentation; the Rust library
-is built by its host.  `default.nix`, `guix.scm` and `manifest.scm` provide the
-standalone Nix package, Guix package and development shell.  WheLK carries a
-pinned source snapshot of this crate under `rust/vendor/bibelot`, so the host
-can build offline without a sibling checkout.
+The installer builds and stages the program, `(bibelot config)`, `(bibelot
+theme)` and the documentation -- a program that looks for its settings language
+under its own prefix needs both halves installed.  `default.nix`, `guix.scm` and
+`manifest.scm` provide the standalone Nix package, Guix package and development
+shell.
 
 The Guix package needs Rust 1.92, so build it with the pinned channel:
 `guix time-machine --channels=channels.scm -- build -f guix.scm`.
 
 ## The host contract
 
-`bibelot::Widgets::build` takes the GTK application, the typed card configs, a
-`bibelot::Skin`, a `bibelot::Theme` and the settings file path.  The host maps
-its own bar palette and frosted-glass settings into the skin; a card that names
-its own `#:foreground`, `#:background`, `#:accent`, `#:opacity`, `#:blur`,
-`#:radius`, `#:shine`, `#:reflection` or `#:flare` changes only what it named.
-The card classes keep the `whelk-widget-*` names so settings written for the
-shell before the split still select them.
+WheLK starts bibelot as a program; it no longer links it.  What used to be a
+function call is now the snapshot and the bus described above, and the program
+finds the shell through `--bus` and the cards through `--settings`.  Neither is
+required: a session with no shell starts the program with `--config` and it reads
+its own settings.
+
+`bibelot::Widgets::build` is still the call the program makes once it has
+decoded a snapshot: the GTK application, the typed card configs, a
+`bibelot::Skin`, a `bibelot::Theme` and the settings path (which is what the
+state file is keyed by).  A card that names its own `#:foreground`,
+`#:background`, `#:accent`, `#:opacity`, `#:blur`, `#:radius`, `#:shine`,
+`#:reflection` or `#:flare` changes only what it named.  The card classes keep
+the `whelk-widget-*` names so settings written for the shell before the split
+still select them.
+
+The state file that remembers dragged positions is keyed by the file the cards
+were configured from: `widgets-settings.ini` when the program read its own
+`settings.scm`, and `widgets-widgets.json.ini` when a shell handed over a
+snapshot.  Either way a card placed before the split keeps its place.
 
 ## The Scheme theme
+
+The theme is read by bibelot itself, not by the shell: the card rhythm and the
+extra stylesheet are the cards' business, and the shell has no reason to load
+Scheme for them.  The program starts one Guile runtime (Guile is global and
+thread-affine, so there can only be one per process), reads the user's module on
+startup and again on every reload, and falls back to `Theme::default()` when the
+runtime or the file cannot be read.
 
 `scheme/bibelot/theme.scm` carries the defaults.  It returns an alist from
 `widget-theme`:
@@ -84,33 +382,38 @@ structural stylesheet.  A user file passed to `Guile::theme` is evaluated inside
 the module, so it needs no import; a file that raises is reported and the
 defaults are used instead of half a theme.
 
-A host that already runs Guile (whelk does) should ask its own runtime for
-`(bibelot theme)` and build a `Theme` with `Theme::from_alist`; initializing a
-second Guile runtime in the same process is not possible.  `Guile::init` is for
-a host with no Guile of its own.
-
 The user file is `BIBELOT_THEME`, or `$XDG_CONFIG_HOME/bibelot/theme.scm`
 (`~/.config/bibelot/theme.scm`).  `theme::user_theme_path()` is the one
-resolver for hosts that want to read it themselves.
+resolver, and `document::theme` is the one caller.
 
-`BIBELOT_SCHEME_DIR` points the loader at a development or staged module tree.
-Debug builds also find the checkout; a release install looks in
-`<prefix>/share/guile/site/3.0` and `/usr/share/guile/site/3.0`.
+The theme and the settings language are found in the same places, by one
+function: `theme::scheme_paths` (which `settings::scheme_paths` re-exports).
+`BIBELOT_SCHEME_DIR` points the loader at a development or staged module tree;
+debug builds also find the checkout; a release install looks in
+`<prefix>/share/guile/site/3.0` and `/usr/share/guile/site/3.0`.  The working
+directory is never one of them.
 
 ## Layout
 
 | Path | What lives there |
 | --- | --- |
+| `src/main.rs` | the `bibelot` program: flags, the GTK application, the source order, the config watch, the bus events |
+| `src/document.rs` | `widgets.json` (and the alists `(bibelot config)` writes) decoded into cards and a skin, and the theme read from Scheme |
+| `src/settings.rs` | the settings file: its path, its Scheme load path, and the snapshot it decodes into |
+| `src/client.rs` | the shell's control socket: hello, requests, events, reconnection |
 | `src/widgets.rs` | the kind catalogue, geometry, pure readings and the typed config |
 | `src/desktopwidgets.rs` | the GTK surfaces, drag, timers and the manager |
 | `src/widgetstate.rs` | the placement and per-widget state file |
 | `src/batterybar.rs`, `src/cpubar.rs`, `src/memorybar.rs` | the system readings |
-| `src/mpris.rs`, `src/command.rs`, `src/format.rs`, `src/json.rs`, `src/sources.rs` | the readers the cards share |
+| `src/mpris.rs`, `src/command.rs`, `src/format.rs`, `src/json.rs`, `src/sources.rs` | the readers the cards share, and the JSON the bus speaks |
 | `src/visualizer.rs` | one cava process per visualizer card |
 | `src/skin.rs`, `src/style.rs`, `src/frost.rs` | the host palette turned into a card stylesheet |
-| `src/theme.rs`, `src/guile.rs` | `(bibelot theme)` and the standalone Guile boundary |
-| `scheme/bibelot/theme.scm` | the Scheme defaults and `configure-widgets!` |
+| `src/theme.rs`, `src/guile.rs` | `(bibelot theme)`, `(bibelot config)` and the one Guile boundary |
+| `scheme/bibelot/config.scm` | the settings language: `bibelot!`, `skin`, `frost` and the card constructors |
+| `scheme/bibelot/theme.scm` | the theme's defaults and `configure-widgets!` |
+| `tests/config.rs`, `tests/theme.rs` | the two Scheme modules, read without a display (no libtest harness: Guile is thread-affine) |
 | `docs/widgets.org` | the engine's internals and host contract |
+| `NEWS.org` | the changelog |
 
 ## License
 

@@ -55,6 +55,8 @@ mod raw {
         pub fn scm_to_utf8_stringn(text: Scm, length: *mut size_t) -> *mut c_char;
         pub fn scm_symbol_to_string(symbol: Scm) -> Scm;
         pub fn scm_to_int64(value: Scm) -> i64;
+        pub fn scm_is_number(value: Scm) -> c_int;
+        pub fn scm_to_double(value: Scm) -> f64;
         pub fn scm_is_bool(value: Scm) -> c_int;
         pub fn scm_is_exact_integer(value: Scm) -> c_int;
         pub fn scm_is_pair(value: Scm) -> c_int;
@@ -138,6 +140,19 @@ pub fn symbol_to_string(symbol: Scm) -> Scm {
 
 pub fn to_int64(value: Scm) -> i64 {
     unsafe { raw::scm_to_int64(value) }
+}
+
+/// Any number, whole or not, as a double.  The caller checks
+/// [`is_number`] first; Guile answers `0.0` for anything else in any case.
+pub fn to_double(value: Scm) -> f64 {
+    // SAFETY: `scm_to_double` accepts any number and has no other effect.
+    unsafe { raw::scm_to_double(value) }
+}
+
+/// Whether VALUE is a number of any kind, exact or inexact.
+pub fn is_number(value: Scm) -> bool {
+    // SAFETY: `scm_is_number` inspects its argument and has no other effect.
+    unsafe { raw::scm_is_number(value) != 0 }
 }
 
 pub fn is_bool(value: Scm) -> bool {

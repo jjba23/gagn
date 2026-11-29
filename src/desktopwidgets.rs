@@ -818,31 +818,36 @@ thread_local! {
 }
 
 fn install_card_rules(display: &gtk::gdk::Display, theme: &Theme) {
-    CARD_RULES.with(|slot| {
-        if let Some((installed, css)) = slot.borrow_mut().take() {
-            if installed == *theme {
-                *slot.borrow_mut() = Some((installed, css));
+    // The installed rules are taken out of the slot before anything else is
+    // done with it.  `CARD_RULES.with(|slot| slot.borrow_mut().take())` in an
+    // `if let` scrutinee still holds the borrow through the body, and putting
+    // the rules back through a second borrow panicked on every rebuild -- which
+    // is the second snapshot this program ever draws.
+    let installed = CARD_RULES.with(|slot| slot.borrow_mut().take());
 
-                return;
-            }
+    if let Some((installed_theme, css)) = installed {
+        if installed_theme == *theme {
+            CARD_RULES.with(|slot| *slot.borrow_mut() = Some((installed_theme, css)));
 
-            // A theme that dropped a rule must not leave the old provider's
-            // rule in force underneath the new one.
-            gtk::style_context_remove_provider_for_display(display, &css);
+            return;
         }
 
-        let css = gtk::CssProvider::new();
-        let mut rules = String::from(CARD_CSS);
-        rules.push_str(&theme.css());
+        // A theme that dropped a rule must not leave the old provider's rule
+        // in force underneath the new one.
+        gtk::style_context_remove_provider_for_display(display, &css);
+    }
 
-        css.load_from_string(&rules);
-        gtk::style_context_add_provider_for_display(
-            display,
-            &css,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
-        *slot.borrow_mut() = Some((theme.clone(), css));
-    });
+    let css = gtk::CssProvider::new();
+    let mut rules = String::from(CARD_CSS);
+    rules.push_str(&theme.css());
+
+    css.load_from_string(&rules);
+    gtk::style_context_add_provider_for_display(
+        display,
+        &css,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    CARD_RULES.with(|slot| *slot.borrow_mut() = Some((theme.clone(), css)));
 }
 
 fn label(text: &str, class: &str, xalign: f32) -> gtk::Label {

@@ -69,11 +69,14 @@ fn pixels(value: i64, minimum: u32, maximum: u32) -> u32 {
     value.clamp(i64::from(minimum), i64::from(maximum)) as u32
 }
 
-/// The directories `(bibelot theme)` may live in, most specific first.
+/// The directories `(bibelot theme)` and `(bibelot config)` may live in, most
+/// specific first.
 ///
 /// Only paths the user or the installer chose.  A relative directory and an
 /// arbitrary build directory are attacker-writable in packaged builds; the
-/// source-tree candidate is compiled in for debug builds only.
+/// source-tree candidate is compiled in for debug builds only.  This is the one
+/// implementation: [`crate::settings::scheme_paths`] answers with the same list,
+/// so both modules are always found in the same places.
 pub fn scheme_paths() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
 

@@ -17,6 +17,11 @@
 //! The FFI declarations live in `sys.rs`, behind safe functions.  This module
 //! uses no unsafe blocks except the two `extern "C"` callbacks Guile calls
 //! back into; the C ABI stays in one reviewable place.
+//!
+//! One runtime serves both Scheme modules this crate reads: `(bibelot theme)`
+//! for the card's rhythm and `(bibelot config)` for the cards themselves.  A
+//! handle is the process's runtime, not a module's, which is why the settings
+//! reader ([`crate::settings`]) borrows it rather than starting a second one.
 
 mod sys;
 
@@ -27,14 +32,21 @@ use std::path::{Path, PathBuf};
 
 use crate::theme::Theme;
 
-/// A Scheme value as Rust data.  Only the shapes the theme uses are named;
-/// everything else is [`SchemeValue::Other`] and is ignored by the caller.
+/// A Scheme value as Rust data.
+///
+/// The shapes are the ones a configuration can hand over: a boolean, a whole
+/// number, a fraction, a string, a symbol, a list, and an alist of symbol keys.
+/// A vector, a character or a procedure is [`SchemeValue::Other`] and is
+/// ignored by the caller.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SchemeValue {
     Bool(bool),
     Integer(i64),
+    Number(f64),
     Text(String),
     Symbol(String),
+    List(Vec<SchemeValue>),
+    Alist(Vec<(String, SchemeValue)>),
     Other,
 }
 
@@ -57,6 +69,10 @@ impl std::fmt::Display for GuileError {
 impl std::error::Error for GuileError {}
 
 static INITIALIZED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// How long one Scheme list or alist may be before the bridge refuses it.  A
+/// settings file is hand-written, so anything larger is a mistake or a cycle.
+const MAX_ELEMENTS: usize = 4096;
 
 /// A protected Scheme object.  `scm_gc_protect_object` keeps it alive until
 /// this value is dropped, even if no Rust reference to it remains.
@@ -179,11 +195,69 @@ impl Guile {
         self.catch(|| Ok(sys::eval(&source))).map(|_| ())
     }
 
+    /// Evaluate one settings file.
+    ///
+    /// The source is read here and evaluated, rather than handed to Scheme's
+    /// `load`: `load` keeps a compiled copy per path in `~/.cache/guile` and
+    /// decides whether it is fresh from a one-second timestamp, so two saves in
+    /// the same second can read yesterday's settings.  A configuration file is
+    /// small, and compiling it again on every save is the cheaper mistake.
+    ///
+    /// `(bibelot config)` is imported and reset first, so a file that sets only
+    /// some of what the previous one set cannot inherit the rest.
+    pub fn load(&self, config: &Path) -> Result<(), GuileError> {
+        self.eval("(use-modules (bibelot config))")?;
+        self.call_public_config("reset-bibelot!")?;
+
+        let source = std::fs::read_to_string(config).map_err(|error| {
+            GuileError::Evaluation(format!("could not read {}: {error}", config.display()))
+        })?;
+
+        self.eval(&source)
+    }
+
+    /// The desktop the loaded configuration describes: the alist
+    /// `(bibelot config)` builds, with its skin and its card rows.
+    pub fn snapshot(&self) -> Result<Vec<(String, SchemeValue)>, GuileError> {
+        self.eval("(use-modules (bibelot config))")?;
+
+        let value = self.call_public_config("bibelot-snapshot->alist")?;
+        let _root = Root::new(value);
+
+        match self.value(value)? {
+            SchemeValue::Alist(entries) => Ok(entries),
+            other => Err(GuileError::Evaluation(format!(
+                "(bibelot-snapshot->alist) answered {} instead of an alist",
+                describe(&other)
+            ))),
+        }
+    }
+
+    /// Call `name` in `(bibelot config)` and return its value.
+    fn call_public_config(&self, name: &str) -> Result<sys::Scm, GuileError> {
+        let name = CString::new(name).map_err(|_| {
+            GuileError::Evaluation("Scheme procedure name contains a NUL byte".to_owned())
+        })?;
+
+        self.catch(|| {
+            let procedure = sys::public_ref(c"bibelot config", &name);
+
+            if procedure.is_null() {
+                return Err(GuileError::Evaluation(format!(
+                    "(bibelot config) has no procedure '{}'",
+                    name.to_string_lossy()
+                )));
+            }
+
+            Ok(sys::call_0(procedure))
+        })
+    }
+
     /// Read the widget theme, optionally after evaluating `config`.
     ///
     /// The file is evaluated inside `(bibelot theme)`, so it can call
-    /// `configure-lock!` with no import of its own.  A missing file is not an
-    /// error: the module's defaults are the theme.  A file that raises is an
+    /// `configure-widgets!` with no import of its own.  A missing file is not
+    /// an error: the module's defaults are the theme.  A file that raises is an
     /// error, and the caller falls back to [`Theme::default`] rather than
     /// presenting a desktop with half a theme.
     pub fn theme(&self, config: Option<&Path>) -> Result<Theme, GuileError> {
@@ -292,6 +366,9 @@ impl Guile {
         self.text(string)
     }
 
+    /// One SCM value as owned Rust data.  The walk is bounded, because a
+    /// settings file is user input and a circular structure would otherwise
+    /// hang the program.
     fn value(&self, value: sys::Scm) -> Result<SchemeValue, GuileError> {
         if sys::is_bool(value) {
             return Ok(SchemeValue::Bool(value != self.false_value));
@@ -299,6 +376,10 @@ impl Guile {
 
         if sys::is_exact_integer(value) {
             return Ok(SchemeValue::Integer(sys::to_int64(value)));
+        }
+
+        if sys::is_number(value) {
+            return Ok(SchemeValue::Number(sys::to_double(value)));
         }
 
         if sys::is_string(value) {
@@ -309,6 +390,49 @@ impl Guile {
 
         if is_symbol != self.false_value {
             return Ok(SchemeValue::Symbol(self.symbol_text(value)?));
+        }
+
+        if value.is_null() {
+            return Ok(SchemeValue::List(Vec::new()));
+        }
+
+        if sys::is_pair(value) {
+            let first = sys::car(value);
+            let first_is_pair = sys::is_pair(first);
+            let first_is_symbol = if first_is_pair {
+                let symbol =
+                    self.catch(|| Ok(sys::call_1(self.symbol_predicate.value, sys::car(first))))?;
+
+                symbol != self.false_value
+            } else {
+                false
+            };
+
+            // A list whose first element is a keyed pair is an alist.  A list
+            // of alists (the card rows) does not start that way -- its first
+            // element is a whole alist, not a pair of symbol and value -- so
+            // the two shapes stay distinguishable without a marker.
+            if first_is_symbol {
+                return self.alist(value).map(SchemeValue::Alist);
+            }
+
+            let mut items = Vec::new();
+            let mut cursor = value;
+            let mut seen = 0usize;
+
+            while sys::is_pair(cursor) {
+                items.push(self.value(sys::car(cursor))?);
+                cursor = sys::cdr(cursor);
+                seen += 1;
+
+                if seen > MAX_ELEMENTS {
+                    return Err(GuileError::Evaluation(
+                        "Scheme list is longer than the bridge allows".to_owned(),
+                    ));
+                }
+            }
+
+            return Ok(SchemeValue::List(items));
         }
 
         Ok(SchemeValue::Other)
@@ -332,7 +456,7 @@ impl Guile {
             cursor = sys::cdr(cursor);
             seen += 1;
 
-            if seen > 4096 {
+            if seen > MAX_ELEMENTS {
                 return Err(GuileError::Evaluation(
                     "Scheme alist is longer than the bridge allows".to_owned(),
                 ));
@@ -340,6 +464,20 @@ impl Guile {
         }
 
         Ok(values)
+    }
+}
+
+/// A short description of a value, for an error message that says what the
+/// configuration answered instead of what the reader wanted.
+fn describe(value: &SchemeValue) -> &'static str {
+    match value {
+        SchemeValue::Bool(_) => "a boolean",
+        SchemeValue::Integer(_) | SchemeValue::Number(_) => "a number",
+        SchemeValue::Text(_) => "a string",
+        SchemeValue::Symbol(_) => "a symbol",
+        SchemeValue::List(_) => "a list",
+        SchemeValue::Alist(_) => "an alist",
+        SchemeValue::Other => "an unsupported value",
     }
 }
 

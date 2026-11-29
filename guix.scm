@@ -21,7 +21,7 @@
 (define-public bibelot
   (package
     (name "bibelot")
-    (version "0.1.0")
+    (version "0.3.0")
     (source
      (local-file %source-dir
                  #:recursive? #t
@@ -42,10 +42,20 @@
          (replace 'install
            (lambda* (#:key outputs #:allow-other-keys)
              (let ((out (assoc-ref outputs "out")))
+               (install-file "target/release/bibelot"
+                             (string-append out "/bin"))
+               ;; The program reads both modules at run time: the settings
+               ;; language it evaluates for the cards, and the theme it draws
+               ;; them with.
+               (install-file "scheme/bibelot/config.scm"
+                             (string-append out
+                                            "/share/guile/site/3.0/bibelot"))
                (install-file "scheme/bibelot/theme.scm"
                              (string-append out
                                             "/share/guile/site/3.0/bibelot"))
                (install-file "README.org"
+                             (string-append out "/share/doc/bibelot"))
+               (install-file "NEWS.org"
                              (string-append out "/share/doc/bibelot"))
                (install-file "docs/widgets.org"
                              (string-append out "/share/doc/bibelot"))
@@ -60,8 +70,11 @@
     (synopsis "Floating desktop widget cards")
     (description
      "Bibelot owns the desktop widget catalogue, its readings, placement and
-state file, the Gtk4 card surfaces, and the (bibelot theme) Scheme module.  It
-is a library: a host shell supplies the application, skin and settings path.")
+state file, the Gtk4 card surfaces, and its own Scheme configuration.  It runs
+as a program of its own: a shell may start it with a snapshot of the cards it
+placed, and a session may start it with nothing at all, in which case it reads
+$XDG_CONFIG_HOME/bibelot/settings.scm with (bibelot config) and draws the cards
+that file describes.")
     (license license:expat)))
 
 bibelot
