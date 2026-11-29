@@ -8,13 +8,8 @@
 #+attr_html: :width 100%
 [[file:docs/gagn-banner.svg]]
 
-[[https://img.shields.io/badge/license-MIT-blue.svg]]
-[[https://img.shields.io/badge/rust-1.92%2B-orange.svg]]
-[[https://img.shields.io/badge/GTK-4-4a86cf.svg]]
-[[https://img.shields.io/badge/GNU_Guile-3.0-e8b400.svg]]
-[[https://img.shields.io/badge/Wayland-layer--shell-6f42c1.svg]]
-[[https://img.shields.io/badge/Nix-recipe-5277c3.svg]]
-[[https://img.shields.io/badge/Guix-recipe-ffcc00.svg]]
+[[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk4.svg]] [[./badges/guile-3.0.svg]] [[./badges/wayland-layer-shell.svg]]
+[[./badges/nix-recipe.svg]] [[./badges/guix-recipe.svg]]
 
 =gagn= draws floating desktop widget cards on a Wayland desktop: a clock, the
 weather, a note, your batteries, whatever earns its place on the screen.  You
