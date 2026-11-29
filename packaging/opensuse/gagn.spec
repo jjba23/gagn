@@ -30,8 +30,10 @@ BuildRequires:  pkgconfig(gtk4)
 BuildRequires:  pkgconfig(gtk4-layer-shell-0)
 BuildRequires:  pkgconfig(guile-3.0)
 BuildRequires:  rust
-Requires:       gtk4
-Requires:       gtk4-layer-shell
+# The shared libraries are rpm's to name: its ELF dependency generator
+# writes the soname requires, and the package that provides one is called
+# libgtk-4-1 on openSUSE and gtk4 on Fedora.  The two here are the
+# runtime pieces that carry no soname.
 Requires:       guile
 Requires:       hicolor-icon-theme
 
@@ -63,6 +65,10 @@ cargo build --release --locked --bin gagn
 # the working directory there; older versions leave it one level above.
 [ -d %{name}-%{version} ] && cd %{name}-%{version} || true
 
+# The tests find the source tree's scheme/ through the debug build's
+# manifest directory; spell the path out for Guile as well, so the check
+# does not depend on which profile the test binary was built with.
+export GUILE_LOAD_PATH="$PWD/scheme${GUILE_LOAD_PATH:+:$GUILE_LOAD_PATH}"
 cargo test --locked
 
 %install
