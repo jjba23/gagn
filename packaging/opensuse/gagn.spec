@@ -49,7 +49,9 @@ daemon, no snapshot writer and no socket are needed for the cards to appear.
 %autosetup
 
 %build
-cd %{name}-%{version}
+# rpm 4.20 and later extract into a per-package build directory and leave
+# the working directory there; older versions leave it one level above.
+[ -d %{name}-%{version} ] && cd %{name}-%{version} || true
 
 # `cargo build' fetches crates.io, which an OBS build cannot reach: vendor the
 # registry (the cargo_vendor service, or cargo vendor plus a .cargo/config.toml
@@ -57,12 +59,16 @@ cd %{name}-%{version}
 cargo build --release --locked --bin gagn
 
 %check
-cd %{name}-%{version}
+# rpm 4.20 and later extract into a per-package build directory and leave
+# the working directory there; older versions leave it one level above.
+[ -d %{name}-%{version} ] && cd %{name}-%{version} || true
 
 cargo test --locked
 
 %install
-cd %{name}-%{version}
+# rpm 4.20 and later extract into a per-package build directory and leave
+# the working directory there; older versions leave it one level above.
+[ -d %{name}-%{version} ] && cd %{name}-%{version} || true
 
 # One installer for every recipe: scripts/install.sh stages the binary, both
 # Scheme modules, the card documentation, the README, the NEWS, the banner and
