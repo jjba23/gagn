@@ -2,10 +2,11 @@
 #+subtitle: the desktop widget engine
 #+options: toc:nil num:nil
 
-The cards are a separate project from the shell that hosts them.  This page is
-the engine's map; the user-facing settings language is in =README.org= and the
-card gallery is documented by the host (whelk's =docs/widgets.org=).  The
-snapshot schema a shell writes is =docs/ipc.org= in the whelk repository.
+Bibelot is a program of its own: it reads its Scheme settings, draws the cards
+and needs no shell to host it.  This page is the engine's map; the user-facing
+settings language is in =README.org=.  A =widgets.json= snapshot is still
+readable for a desktop written before the split, and =src/document.rs= decodes
+both it and the alists =(bibelot config)= returns into the same cards.
 
 * The data and the cards
 
@@ -34,19 +35,18 @@ otherwise keeps the cards it has.
 
 * The readers
 
-The cards do not call the shell for a reading.  =src/batterybar.rs= reads
+The cards do not call a shell for a reading.  =src/batterybar.rs= reads
 `/sys/class/power_supply`, =src/cpubar.rs= samples `/proc/stat`,
 =src/memorybar.rs= parses `/proc/meminfo`, =src/mpris.rs= watches the session
 bus, =src/visualizer.rs= owns one cava process, and =src/command.rs=,
 =src/json.rs=, =src/format.rs= and =src/sources.rs= are the small shared
-readers behind the networked and command cards.  Each one is independent of
-the shell's bar modules, even where the two read the same kernel file.
+readers behind the networked and command cards.
 
 * The skin
 
 A =bibelot::Skin= is the palette, material options and frosted-glass finish a
-card wears.  It arrives one of two ways: a shell writes the first bar's copy
-into =widgets.json=, or =scheme/bibelot/config.scm= builds one from a
+card wears.  It arrives one of two ways: a =widgets.json= snapshot carries the
+first bar's copy, or =scheme/bibelot/config.scm= builds one from a
 =(skin ...)= record and =src/document.rs= decodes it with the same rules.
 =src/style.rs= turns it into one stylesheet scoped to the card's window id;
 =src/widgets.rs= can overlay a card's own skin keys on that copy, and
@@ -65,14 +65,41 @@ object, and card rows keyed like =shell-widgets->alists= wrote them -- =kind=,
 
 =src/settings.rs= decides where the file is and what its load path is;
 =src/guile.rs= evaluates it and walks the result into Rust data, with a bound on
-how long a list may be; =src/document.rs= builds the same =Snapshot= the shell's
-JSON does.  A card writes its placement keys with the defaults and leaves
-=width= and =height= out when it named no pixels, so the size table and the
-anchor list have one home (the Rust side) instead of two.
+how long a list may be; =src/document.rs= builds the same =Snapshot= the
+snapshot JSON does.  A card writes its placement keys with the defaults and
+leaves =width= and =height= out when it named no pixels, so the size table and
+the anchor list have one home (the Rust side) instead of two.
 
-=src/main.rs= reads a snapshot when a shell wrote one, then this file, then an
-empty desktop, and watches the file so a save redraws the cards with no shell to
-announce it.  =--print-cards= is that decode without a display.
+=src/main.rs= reads a snapshot when one exists, then this file, then an empty
+desktop, and watches the file so a save redraws the cards.  =--print-cards= is
+that decode without a display.
+
+* The control socket and the signals
+
+There is no bus and no shell to send an event, so the two things that used to
+arrive over a socket are local.  =src/control.rs= is a per-user Unix domain
+socket at =$XDG_RUNTIME_DIR/bibelot/control.sock= -- a =0700= directory, a
+=0600= socket, an =SO_PEERCRED= uid check, a stale file taken over and the file
+unlinked when the program exits.  It speaks one line each way:
+
+#+begin_example
+-> toggle
+<- ok shown
+<- ok hidden
+<- error <reason>
+#+end_example
+
+The verbs are =toggle=, =show= and =hide=; =bibelot --toggle=, =--show= and
+=--hide= are the clients, and a verb with nothing running is reported and exits
+non-zero.  The accept loop is a thread of its own and marshals each request onto
+the GLib main loop, where the cards live.  A second program finds the first
+one's socket and says so, and keeps drawing its own cards.
+
+=SIGUSR1= flips the cards and =SIGTERM=/=SIGINT= end the program, which exits 0.
+The three signals are blocked in every thread and waited for on one thread,
+which marshals onto the main loop the same way the socket does: nothing runs in
+a signal's own context.  Neither a verb nor a signal touches the settings file;
+visibility is runtime state, and a save of the file is what replaces it.
 
 * The Scheme theme
 

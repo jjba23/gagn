@@ -5,24 +5,24 @@
 
 //! The snapshot the cards are drawn from, and the two ways one arrives.
 //!
-//! A shell may still own the settings language: it evaluates the user's file,
-//! places every card, and picks the first bar's palette, then writes the result
-//! to `widgets.json` in the runtime directory.  This module decodes that file
-//! into the types the card engine already had -- [`WidgetConfig`] and [`Skin`] --
-//! so the shape of a card is decided in one place and drawn in another.  The
-//! schema is `docs/ipc.org` in the whelk repository.
+//! A `widgets.json` file in the runtime directory is the first way, kept for a
+//! desktop written before the shell went away: it carries every card, the first
+//! bar's palette and the generation a reload is keyed by.  This module decodes
+//! that file into the types the card engine already had -- [`WidgetConfig`] and
+//! [`Skin`] -- so the shape of a card is decided in one place and drawn in
+//! another.
 //!
-//! A session with no shell has no such file, so this module also builds the
-//! same [`Snapshot`] from the alists `(bibelot config)` produces
-//! ([`from_parts`], [`card_from_alist`], [`skin_from_alist`]); the cards are the
-//! same cards and the material is the same material, whichever half wrote them.
-//! [`crate::settings`] is the reader of that second source.
+//! The other way is the settings file, and it is the ordinary one now: this
+//! module builds the same [`Snapshot`] from the alists `(bibelot config)`
+//! produces ([`from_parts`], [`card_from_alist`], [`skin_from_alist`]); the
+//! cards are the same cards and the material is the same material, whichever
+//! half wrote them.  [`crate::settings`] is the reader of that source.
 //!
 //! The theme is deliberately *not* in either document.  The card's inner rhythm
-//! and its extra stylesheet are the cards' business, a shell has no reason to
-//! load Scheme for them, and the `(bibelot theme)` module belongs to this
-//! crate.  [`theme`] reads it the way the library always has: through one Guile
-//! runtime and [`theme::user_theme_path`](crate::theme::user_theme_path).
+//! and its extra stylesheet are the cards' business, and the `(bibelot theme)`
+//! module belongs to this crate.  [`theme`] reads it the way the library always
+//! has: through one Guile runtime and
+//! [`theme::user_theme_path`](crate::theme::user_theme_path).
 //!
 //! Every rule here is a rule about refusing to guess.  A version this program
 //! does not know is named and refused rather than half-read, a card without a

@@ -7,33 +7,37 @@
 //! `bibelot` owns the widget catalogue, the readings behind each kind, the
 //! placement and state file, and the GTK4 surfaces that draw the cards.
 //!
-//! It is also a program of its own now.  WheLK writes the cards it placed to
-//! `widgets.json` and starts `bibelot --bus SOCKET --settings FILE`; a reload,
-//! a show/hide and the shell's goodbye then arrive over the shell's control
-//! socket.  [`document`] decodes that snapshot, [`client`] speaks the socket,
-//! and `src/main.rs` is the program that puts the two together.  A host that
-//! would rather link the cards than start them can still do so: it supplies the
+//! It is also a program of its own, and since 0.4.0 there is no shell.  The
+//! program reads its own Scheme settings, watches the file, and draws the cards
+//! it names; [`document`] decodes a snapshot too, for a desktop written before
+//! the split, and [`settings`] reads the settings file through [`guile::Guile`].
+//! `src/main.rs` is the program that puts the two together.  A host that would
+//! rather link the cards than start them can still do so: it supplies the
 //! application, a [`Skin`] and a [`Theme`], and calls [`Widgets::build`].
+//!
+//! What a shell used to send over its bus is local now.  [`control`] is the
+//! per-user socket `bibelot --toggle`, `--show` and `--hide` talk to, one line
+//! each way; a `SIGUSR1` flips the cards and `SIGTERM`/`SIGINT` end the program.
+//! There is no bus client and nothing reconnects to anything.
 //!
 //! The card's look is configurable from Scheme: `(bibelot theme)` returns the
 //! small set of structural values, and `bibelot::Theme` is the Rust side of the
-//! same contract.  WheLK no longer reads that module -- the card rhythm and the
-//! extra stylesheet are the cards' business -- so [`document::theme`] reads it
-//! through [`guile::Guile`], the runtime this crate starts for itself.
+//! same contract.  The card rhythm and the extra stylesheet are the cards'
+//! business, so [`document::theme`] reads it through the process's one Guile
+//! runtime.
 //!
 //! The cards themselves are configurable from Scheme too.  [`settings`] reads
-//! the user's own `settings.scm` through that one runtime, `(bibelot config)`
-//! builds the alists, and the result is the same [`document::Snapshot`] a shell
-//! that wrote `widgets.json` hands over.  A shell is an optional provider of a
-//! snapshot, not the only one.
+//! the user's own `settings.scm` through that same runtime, `(bibelot config)`
+//! builds the alists, and the result is the same [`document::Snapshot`] a
+//! snapshot file decodes into.
 
 /// The version this build reports, which is also what a configuration read
 /// from Scheme is labelled with.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod batterybar;
-pub mod client;
 pub mod command;
+pub mod control;
 pub mod cpubar;
 pub mod desktopwidgets;
 pub mod document;

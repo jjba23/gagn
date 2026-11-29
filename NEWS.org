@@ -9,6 +9,62 @@ This project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Versioni
 
 *[Unreleased]
 
+** v0.4.0 (2026-11-29)
+
+*** Removed
+
+- *The control bus is gone.*  =src/client.rs=, its module declaration, the
+  =--bus SOCKET= flag, the connect/reconnect machinery, the =Event= handling and
+  the per-frame draining of the main loop are deleted.  There is no shell to
+  speak the protocol, and nothing in this program retries a socket any more.
+- The =config-changed= event is not replaced: the settings file's own watch is
+  the only reload path, and a save is what redraws the cards.
+- The =widgets.toggle=, =widgets.show=, =widgets.hide= and =quit= events are not
+  replaced either; they are local, see below.
+
+*** Added
+
+- *Local visibility verbs.*  =bibelot --toggle=, =--show= and =--hide= ask the
+  program that is already running to hide or show its cards, and exit non-zero
+  with a clear message when nothing is running.  They never rewrite the user's
+  Scheme file.
+- *A per-user control socket.*  =src/control.rs= listens on
+  =$XDG_RUNTIME_DIR/bibelot/control.sock= (a =0700= directory, a =0600= socket,
+  the peer uid checked with =SO_PEERCRED=, a stale socket taken over and the
+  file unlinked when the program exits) and speaks one line each way: =toggle=,
+  =show= or =hide= in, =ok shown=, =ok hidden= or =error <reason>= back.  A
+  second bibelot reports that the first one owns the socket and keeps drawing
+  its own cards.
+- *SIGUSR1 flips the cards.*  The signal is blocked in every thread, waited for
+  on one thread of its own and marshalled onto the main loop, so nothing runs in
+  a signal's own context.
+- The GTK application is =NON_UNIQUE=, so a second bibelot is its own card set
+  instead of a remote instance of the first.
+
+*** Changed
+
+- *Quitting is a signal.*  =SIGTERM= and =SIGINT= end the program, which exits 0
+  and unlinks its control socket.  The socket file is removed explicitly after
+  the main loop: a card's window holds the application, which holds the callback
+  that holds the cards, so the objects outlive the loop and a drop-based unlink
+  would never run.
+- =src/json.rs= keeps its writer as the reader's other half; the program itself
+  no longer writes JSON to anyone.
+- The snapshot flag =--settings= still works and still wins while the file
+  exists; its default is now =$XDG_RUNTIME_DIR/bibelot/widgets.json=, since no
+  shell writes one under its own runtime directory.
+
+*** Verified
+
+- =cargo fmt --all=, =cargo clippy --all-targets --offline -- -D warnings= and
+  =cargo test --offline= are clean: 25 unit tests in the library (9 of them for
+  the control protocol), 7 in the program, and the four integration binaries as
+  before.
+- =bibelot --print-cards= against a temporary settings file, and an end-to-end
+  =--toggle=, =--show= and =--hide= against a running instance on a Wayland
+  session, with =SIGUSR1= flipping the cards, =SIGTERM= exiting 0, the socket
+  unlinked and a second instance reporting the socket as taken.
+
 ** v0.3.0 (2026-11-29)
 
 *** Added

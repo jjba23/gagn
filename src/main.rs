@@ -5,31 +5,35 @@
 
 //! The `bibelot` program: the desktop cards as their own process.
 //!
-//! Two things can say what the cards are, and the program reads them in this
-//! order.
-//!
-//! A shell may write a snapshot and start this program with it:
+//! Nothing starts this program with a socket any more.  It reads its own Scheme
+//! settings (`$XDG_CONFIG_HOME/bibelot/settings.scm` by default), watches that
+//! file, and so a save redraws the cards with nothing having to tell it:
 //!
 //! ```text
-//! bibelot --bus /run/user/1000/whelk/bus.sock --settings /run/user/1000/whelk/widgets.json
+//! bibelot --config ~/.config/bibelot/settings.scm
 //! ```
 //!
-//! and from then on talks to it over the control socket (`docs/ipc.org` in the
-//! whelk repository).  A session with no shell starts the program with nothing
-//! at all, or with `--config PATH`: this program evaluates its own Scheme
-//! (`$XDG_CONFIG_HOME/bibelot/settings.scm` by default) and watches that file,
-//! so a save redraws the cards without anything having to tell it.
+//! A snapshot is still readable -- `--settings PATH` wins while that file
+//! exists, because it is the same desktop with the user's GUI overrides applied
+//! -- and `--print-cards` prints the decode without a display.
 //!
-//! Two things are deliberately *not* the shell's.  The state file that
+//! The three things a shell used to say are local now.  A `SIGUSR1` flips the
+//! cards, and `--toggle`, `--show` and `--hide` ask the bibelot that is already
+//! running to do the same over its own control socket
+//! (`$XDG_RUNTIME_DIR/bibelot/control.sock`, see [`bibelot::control`]);
+//! `SIGTERM` and `SIGINT` end the program, which exits 0.  None of them rewrites
+//! the settings file: visibility is runtime state, and the file belongs to the
+//! user.
+//!
+//! Two things are deliberately the program's own.  The state file that
 //! remembers where a card was dragged belongs to the card engine, and the
 //! `(bibelot theme)` and `(bibelot config)` modules are read here rather than
-//! by the host, because the cards and their rhythm are nobody else's business.
+//! by a host, because the cards and their rhythm are nobody else's business.
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::rc::Rc;
-use std::time::Duration;
+use std::rc::{Rc, Weak};
 
 use gtk4 as gtk;
 
@@ -38,7 +42,7 @@ use gtk::gio::prelude::ApplicationExtManual;
 use gtk::glib;
 use gtk::prelude::*;
 
-use bibelot::client::{Client, Message, ROLE_WIDGETS};
+use bibelot::control::{self, Verb};
 use bibelot::document::{self, Snapshot};
 use bibelot::guile::Guile;
 use bibelot::settings;
@@ -46,41 +50,40 @@ use bibelot::skin::Skin;
 use bibelot::widgets::SchemeValue;
 use bibelot::{Widgets, theme};
 
-/// The application id.  The cards are not an exported service -- the shell
-/// starts them with a socket and stops them with a `quit`, and a session starts
-/// them with its own settings file -- but a GTK application needs an id, and one
-/// that names this project is the honest one.
+/// The application id.  The cards are not an exported service -- a session
+/// starts them with its own settings file and ends them with a signal -- but a
+/// GTK application needs an id, and one that names this project is the honest
+/// one.
 const APPLICATION_ID: &str = "org.jointhefreeworld.bibelot";
 
-/// How often the main loop looks at the frames the bus has queued.
-///
-/// This is not a poll of the shell: nothing is sent and nothing is asked.  It is
-/// a GTK callback with no socket in it, which is the whole point of reading the
-/// bus on another thread, and fifty milliseconds is a fifth of the shortest
-/// repaint any card asks for.
-const DRAIN: Duration = Duration::from_millis(50);
+/// The signals this program answers: a flip, and a goodbye.
+const SIGNALS: [libc::c_int; 3] = [libc::SIGUSR1, libc::SIGTERM, libc::SIGINT];
 
 const USAGE: &str = "\
 Usage: bibelot [OPTIONS]
 
-Floating desktop widget cards.  A shell starts this program with the control
-socket and the widgets snapshot it wrote for the user:
+Floating desktop widget cards.  The cards are drawn from this program's own
+Scheme settings, and a save of that file redraws them:
 
-  --bus SOCKET      join this shell's control socket; no socket is opened when
-                    the flag is left out
-  --settings FILE   the snapshot to draw, when a shell wrote one
-                    (default: $WHELK_RUNTIME_DIR/widgets.json)
   --config FILE     this program's own Scheme settings
                     (default: $XDG_CONFIG_HOME/bibelot/settings.scm)
+  --settings FILE   read a snapshot instead, when one exists
+                    (default: $XDG_RUNTIME_DIR/bibelot/widgets.json)
   --print-cards     print the decoded cards and skin and exit, without a
                     display
+  --toggle          flip the cards of the bibelot that is running and exit
+  --show            show the cards of the running bibelot and exit
+  --hide            hide the cards of the running bibelot and exit
   --version, -V     print the version and exit
   --help, -h        print this message and exit
 
 The cards come from --settings when that file exists, from --config when it does
 not, and from a desktop with no cards and the built-in skin when neither does.
-A save of the settings file is picked up without a shell to announce it, and a
-snapshot the shell rewrites is picked up when it announces the new generation.
+
+--toggle, --show and --hide find the running program through
+$XDG_RUNTIME_DIR/bibelot/control.sock and never touch the settings file; when no
+bibelot is running they say so and exit non-zero.  A running program also flips
+its cards on SIGUSR1 and exits cleanly on SIGTERM or SIGINT.
 
 The Scheme modules are found with $BIBELOT_SCHEME_DIR, beside the installed
 binary, in the checkout of a debug build, and in /usr/share/guile/site/3.0.
@@ -108,29 +111,35 @@ fn main() -> ExitCode {
 
             ExitCode::SUCCESS
         }
+        Invocation::Control(verb) => ask_running(verb),
         Invocation::Run(options) => run(options),
     }
 }
 
-fn run(options: Options) -> ExitCode {
-    // Guile is global and thread-affine, so there is exactly one runtime in a
-    // process and it starts here, on the main thread, before the first card is
-    // built.  The same handle serves `(bibelot config)` and `(bibelot theme)`: a
-    // second runtime would be a Guile-level error, and a configuration read
-    // through a different one would see different module state.
-    let guile = match Guile::init(&theme::scheme_paths()) {
-        Ok(guile) => Some(guile),
-        Err(error) => {
-            eprintln!(
-                "bibelot: the Scheme modules are unavailable ({error}); \
-                 a shell's snapshot still draws, and the cards use the built-in theme"
-            );
+/// `--toggle`, `--show` and `--hide`: ask the program that is already running,
+/// and exit non-zero when there is none.  Nothing here reads or writes a
+/// settings file.
+fn ask_running(verb: Verb) -> ExitCode {
+    match control::ask(verb) {
+        Ok(answer) => {
+            let state = answer.strip_prefix("ok ").unwrap_or(&answer);
 
-            None
+            println!("bibelot: cards {state}");
+
+            ExitCode::SUCCESS
         }
-    };
+        Err(message) => {
+            eprintln!("bibelot: {message}");
 
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(options: Options) -> ExitCode {
     if options.print_cards {
+        let guile = start_guile();
+
         return match print_cards(&options, guile.as_ref()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(message) => {
@@ -141,11 +150,42 @@ fn run(options: Options) -> ExitCode {
         };
     }
 
+    // A desktop that must keep drawing through a save cannot let SIGTERM's
+    // default action end it from under a paint.  The three signals are blocked
+    // here -- before Guile, GTK or anything else starts a thread -- so every
+    // thread inherits the block and the waiter below is the only one that ever
+    // sees them.
+    if let Err(message) = block_signals() {
+        eprintln!("bibelot: {message}; a signal ends the cards the way it always did");
+    } else {
+        wait_for_signals();
+    }
+
+    let guile = start_guile();
+
     let application = gtk::Application::builder()
         .application_id(APPLICATION_ID)
+        // Two bibelots are two sets of cards, not one program with two faces.
+        // A verb reaches the first one through its control socket, so the second
+        // has to run on its own to say that the socket is taken -- and a desktop
+        // with two monitors and two settings files is allowed.
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
-    let surface = Rc::new(RefCell::new(Surface::new(&application, options, guile)));
+    // The socket this run binds, so it can be unlinked after the loop: the
+    // bound path is known only once a surface has started.
+    let socket = Rc::new(RefCell::new(None::<PathBuf>));
+    let surface = Rc::new(RefCell::new(Surface::new(
+        &application,
+        options,
+        guile,
+        Rc::clone(&socket),
+    )));
     let started = Rc::new(Cell::new(false));
+
+    // The control socket's thread and the signal thread both act on the cards,
+    // and neither can hold an `Rc`: they marshal onto the main loop and look
+    // the surface up here.
+    install_current(&surface);
 
     application.connect_activate(move |_| {
         // The program parses its own flags, so the only thing that can activate
@@ -158,18 +198,47 @@ fn run(options: Options) -> ExitCode {
     });
 
     // GTK is given a name and nothing else: handed the real argv it would try
-    // to read `--bus` as one of its own options and fail.
+    // to read `--config` as one of its own options and fail.
     let status = application.run_with_args(&["bibelot"]);
+
+    // A card's window holds the application, which holds the callback that
+    // holds the cards, so the objects outlive `run` and their own `Drop` never
+    // gets to unlink the socket.  Doing it here is what tells the next
+    // `--toggle` that nothing is running.
+    if let Some(path) = socket.borrow().as_ref() {
+        let _ = std::fs::remove_file(path);
+    }
 
     status.into()
 }
 
+/// The one Guile runtime, started on the main thread.
+///
+/// Guile is global and thread-affine, so there is exactly one runtime in a
+/// process and it starts before the first card is built.  The same handle
+/// serves `(bibelot config)` and `(bibelot theme)`: a second runtime would be a
+/// Guile-level error, and a configuration read through a different one would
+/// see different module state.
+fn start_guile() -> Option<Guile> {
+    match Guile::init(&theme::scheme_paths()) {
+        Ok(guile) => Some(guile),
+        Err(error) => {
+            eprintln!(
+                "bibelot: the Scheme modules are unavailable ({error}); \
+                 a snapshot still draws, and the cards use the built-in theme"
+            );
+
+            None
+        }
+    }
+}
+
 /// The cards, read from whichever source this invocation has.
 ///
-/// The order is the contract: a snapshot a shell wrote wins, because a shell
-/// that wrote one evaluated the same settings and applied the user's GUI
-/// overrides to them; then this program's own settings; then a desktop with
-/// nothing on it, which is what a first run looks like.
+/// The order is the contract: a snapshot wins while it exists, because whoever
+/// wrote one evaluated the same settings and applied the user's GUI overrides
+/// to them; then this program's own settings; then a desktop with nothing on
+/// it, which is what a first run looks like.
 fn source_document(options: &Options, guile: Option<&Guile>) -> Result<Snapshot, String> {
     if options.settings.is_file() {
         return document::load(&options.settings).map_err(|error| error.to_string());
@@ -267,44 +336,47 @@ fn render(value: &SchemeValue) -> String {
     }
 }
 
-/// The program's state: the cards it is drawing and the socket it listens to.
+/// The program's state: the cards it is drawing and the socket it answers on.
 struct Surface {
     application: gtk::Application,
     /// Everything this run was asked for, kept whole so a reload re-reads the
     /// same sources a start would.
     options: Options,
-    /// The shell's socket, when one was named.  Its reader thread reconnects on
-    /// its own, so a shell that restarts costs a reload and not a restart of
-    /// this program.
-    client: Option<Client>,
+    /// The per-user socket `--toggle`, `--show` and `--hide` reach this program
+    /// on.  `None` when another bibelot already owns it, which is no reason to
+    /// stop drawing these cards.
+    control: RefCell<Option<control::Server>>,
+    /// The path [`Surface::control`] bound, shared with the program so it can be
+    /// unlinked when the loop ends.
+    socket: Rc<RefCell<Option<PathBuf>>>,
     widgets: Widgets,
     /// The one Guile runtime, when it started.  It serves the cards *and* the
     /// theme; `None` means a snapshot is still readable and Scheme is not.
     guile: Option<Guile>,
-    /// The generation the cards on screen were built from.  A `config-changed`
-    /// naming the generation already drawn asks for nothing.
+    /// The generation the cards on screen were built from.  A snapshot naming
+    /// the generation already drawn asks for nothing.
     generation: Option<u64>,
-    /// The settings file's own watch, so a session-started desktop picks up a
-    /// save without a shell to tell it.  Dropping the monitor stops the watch.
+    /// The settings file's own watch, so a save redraws the cards without
+    /// anything to announce it.  Dropping the monitor stops the watch.
     config_watch: RefCell<Option<(gio::FileMonitor, glib::SignalHandlerId)>>,
-    /// Keeps the application alive while it has no window.  A shell that hides
-    /// every card, or a snapshot with no cards in it, still has a card program,
-    /// and the next `config-changed` must not have to start one.
+    /// Keeps the application alive while it has no window.  A hidden card set,
+    /// or a snapshot with no cards in it, still has a card program, and showing
+    /// the cards again must not have to start one.
     _hold: gio::ApplicationHoldGuard,
 }
 
 impl Surface {
-    fn new(application: &gtk::Application, options: Options, guile: Option<Guile>) -> Self {
-        let client = options.bus.as_ref().map(|bus| {
-            // A bus that is not there yet is not an error: the client reports
-            // it and keeps trying, and the cards draw meanwhile.
-            Client::connect(bus, ROLE_WIDGETS)
-        });
-
+    fn new(
+        application: &gtk::Application,
+        options: Options,
+        guile: Option<Guile>,
+        socket: Rc<RefCell<Option<PathBuf>>>,
+    ) -> Self {
         Self {
             application: application.clone(),
             options,
-            client,
+            control: RefCell::new(None),
+            socket,
             widgets: Widgets::new(),
             guile,
             generation: None,
@@ -313,42 +385,20 @@ impl Surface {
         }
     }
 
-    /// Draw the first cards, watch the settings file, and start handing the
-    /// bus's frames to [`Surface::handle`].
+    /// Draw the first cards, watch the settings file, and answer the verbs.
     fn start(surface: &Rc<RefCell<Self>>) {
         surface.borrow_mut().reload();
         Self::watch_config(surface);
-
-        let queued = Rc::clone(surface);
-
-        glib::timeout_add_local(DRAIN, move || {
-            let messages = queued
-                .borrow()
-                .client
-                .as_ref()
-                .map(Client::queued)
-                .unwrap_or_default();
-
-            if messages.is_empty() {
-                return glib::ControlFlow::Continue;
-            }
-
-            let mut surface = queued.borrow_mut();
-
-            for message in messages {
-                if matches!(surface.handle(message), glib::ControlFlow::Break) {
-                    return glib::ControlFlow::Break;
-                }
-            }
-
-            glib::ControlFlow::Continue
-        });
+        Self::listen(surface);
     }
 
     /// Reload when the settings file changes.  The watch is on the file, not on
     /// its directory: an editor that renames a temporary file over it still
-    /// lands as a change to the file itself.  A file that did not exist when the
-    /// program started is found at the next reload, or at the next start.
+    /// lands as a change to the file itself.  A file that did not exist when
+    /// the program started is found at the next reload, or at the next start.
+    ///
+    /// This is the only reload path: nothing else tells this program that its
+    /// configuration moved.
     fn watch_config(surface: &Rc<RefCell<Self>>) {
         let config = surface.borrow().options.config.clone();
 
@@ -379,12 +429,69 @@ impl Surface {
         *surface.borrow().config_watch.borrow_mut() = Some((monitor, handler));
     }
 
+    /// Open the per-user control socket and answer every verb on the main loop,
+    /// where the cards live.  A second bibelot finds the first one's socket and
+    /// says so; it keeps drawing its own cards either way.
+    fn listen(surface: &Rc<RefCell<Self>>) {
+        let context = glib::MainContext::default();
+        let server = control::Server::bind(move |request| {
+            context.invoke(move || {
+                let Some(surface) = current() else {
+                    request.answer("error bibelot is going away");
+
+                    return;
+                };
+
+                surface.borrow_mut().answer(request);
+            });
+        });
+
+        match server {
+            Ok(server) => {
+                eprintln!("bibelot: control socket at {}", server.path().display());
+
+                let state = surface.borrow();
+
+                *state.socket.borrow_mut() = Some(server.path().to_owned());
+                *state.control.borrow_mut() = Some(server);
+            }
+            Err(message) => eprintln!("bibelot: {message}"),
+        }
+    }
+
+    /// One verb, answered: the cards move and nothing is written anywhere.
+    fn answer(&mut self, request: control::Request) {
+        let state = match request.verb().visibility() {
+            Some(visible) => self.set_visible(visible),
+            None => self.toggle_visibility(),
+        };
+
+        request.answer(format!("ok {state}"));
+    }
+
+    /// Hide or show every card without rebuilding any of them.
+    fn set_visible(&mut self, visible: bool) -> &'static str {
+        self.widgets.set_visible(visible);
+
+        let state = if visible { "shown" } else { "hidden" };
+
+        eprintln!("bibelot: the cards are {state}");
+
+        state
+    }
+
+    /// What `SIGUSR1` and `--toggle` ask for.
+    fn toggle_visibility(&mut self) -> &'static str {
+        let visible = !self.widgets.visible();
+
+        self.set_visible(visible)
+    }
+
     /// Read the cards' source and put the cards it asks for on the desktop.
     ///
     /// A file that is not there, or one this program refuses, is reported and
-    /// the cards already on screen stay.  A shell rewrites its snapshot on every
-    /// reload and announces the new generation, and a save of the settings file
-    /// is its own retry, so a bad file is never a reason to exit.
+    /// the cards already on screen stay; a save of the settings file is its own
+    /// retry, so a bad file is never a reason to exit.
     fn reload(&mut self) {
         let snapshot = match source_document(&self.options, self.guile.as_ref()) {
             Ok(snapshot) => snapshot,
@@ -395,9 +502,9 @@ impl Surface {
             }
         };
 
-        // A shell's snapshot carries the generation it was written for; a
-        // configuration this program evaluated is always generation 0, and every
-        // read of it is the current one.
+        // A snapshot carries the generation it was written for; a configuration
+        // this program evaluated is always generation 0, and every read of it
+        // is the current one.
         if self.options.settings.is_file() && self.generation == Some(snapshot.generation) {
             return;
         }
@@ -405,9 +512,9 @@ impl Surface {
         let theme = document::theme(self.guile.as_ref());
 
         // The saved drag positions are keyed on the settings file the user
-        // wrote, not on the snapshot the shell handed us: a card placed before
-        // this program existed keeps its place.  A snapshot that names no Scheme
-        // file is keyed by the snapshot's own path, as it always was.
+        // wrote, not on the snapshot: a card placed before this program existed
+        // keeps its place.  A snapshot that names no Scheme file is keyed by the
+        // snapshot's own path, as it always was.
         let state = if snapshot.config.ends_with(".scm") {
             Path::new(&snapshot.config)
         } else {
@@ -440,79 +547,118 @@ impl Surface {
             self.widgets.count()
         );
     }
+}
 
-    /// Act on one frame from the shell.  `Break` is the shell going away.
-    fn handle(&mut self, message: Message) -> glib::ControlFlow {
-        match message {
-            Message::Connected => {
-                eprintln!("bibelot: connected to the shell's bus");
+thread_local! {
+    /// The cards the control socket and the signals act on.  Neither the accept
+    /// thread nor the signal thread can hold an `Rc`, so both marshal onto the
+    /// main loop and look the surface up here.
+    static CURRENT: RefCell<Option<Weak<RefCell<Surface>>>> = const { RefCell::new(None) };
+}
 
-                glib::ControlFlow::Continue
-            }
-            Message::Disconnected { reason, retry } => {
-                eprintln!(
-                    "bibelot: {reason}; trying again in {} ms",
-                    retry.as_millis()
-                );
+fn install_current(surface: &Rc<RefCell<Surface>>) {
+    CURRENT.with(|current| *current.borrow_mut() = Some(Rc::downgrade(surface)));
+}
 
-                glib::ControlFlow::Continue
-            }
-            Message::Reply { id, result } => {
-                // Nothing this program asks for is needed to draw a card, so a
-                // refused request is a line in the log and not a state to
-                // unwind.
-                if let Err(error) = result {
-                    eprintln!("bibelot: request {id} was refused: {error}");
-                }
+fn current() -> Option<Rc<RefCell<Surface>>> {
+    CURRENT.with(|current| current.borrow().as_ref().and_then(Weak::upgrade))
+}
 
-                glib::ControlFlow::Continue
-            }
-            Message::Event { name, .. } => match name.as_str() {
-                "config-changed" => {
-                    self.reload();
+/// The set of signals this program answers.
+fn signal_set() -> libc::sigset_t {
+    // SAFETY: `sigemptyset` and `sigaddset` initialize only the set they are
+    // given, and every member of [`SIGNALS`] is a valid signal number.
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
 
-                    glib::ControlFlow::Continue
-                }
-                "widgets.toggle" => {
-                    let visible = !self.widgets.visible();
+        libc::sigemptyset(&mut set);
 
-                    self.widgets.set_visible(visible);
-
-                    glib::ControlFlow::Continue
-                }
-                "widgets.show" => {
-                    self.widgets.set_visible(true);
-
-                    glib::ControlFlow::Continue
-                }
-                "widgets.hide" => {
-                    self.widgets.set_visible(false);
-
-                    glib::ControlFlow::Continue
-                }
-                "quit" => {
-                    eprintln!("bibelot: the shell is going away");
-
-                    self.application.quit();
-
-                    glib::ControlFlow::Break
-                }
-                // A newer shell may name an event this program has never heard
-                // of; ignoring it costs nothing and keeping the connection is
-                // worth more than being strict about the vocabulary.
-                _ => glib::ControlFlow::Continue,
-            },
+        for signal in SIGNALS {
+            libc::sigaddset(&mut set, signal);
         }
+
+        set
+    }
+}
+
+/// Block [`SIGNALS`] in this thread, and so in every thread it later starts.
+fn block_signals() -> Result<(), String> {
+    let set = signal_set();
+    // SAFETY: `set` is initialized and live; the previous mask is not asked
+    // for, so nothing is written through a pointer.
+    let failure = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) };
+
+    if failure == 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "the signals could not be blocked (error {failure})"
+        ))
+    }
+}
+
+/// Wait for one of [`SIGNALS`] and hand it to the main loop.
+///
+/// Waiting is a thread of its own because a signal handler may only touch an
+/// atomic and the cards must move on the main loop.  `sigwait` is what lets the
+/// handler be ordinary code: nothing runs in the signal's own context, so
+/// nothing here has to be async-signal-safe.
+fn wait_for_signals() {
+    let spawned = std::thread::Builder::new()
+        .name("bibelot-signals".to_owned())
+        .spawn(|| {
+            let set = signal_set();
+
+            loop {
+                let mut signal: libc::c_int = 0;
+
+                // SAFETY: `sigwait` writes one signal number into `signal` and
+                // reads the set it is given; both live for the whole loop.
+                if unsafe { libc::sigwait(&set, &mut signal) } != 0 {
+                    continue;
+                }
+
+                // An idle callback is the one thing this thread may ask of the
+                // main loop, and the only place the cards may move.
+                glib::idle_add_once(move || deliver(signal));
+            }
+        });
+
+    if let Err(error) = spawned {
+        let set = signal_set();
+
+        eprintln!(
+            "bibelot: the signal thread could not start ({error}); \
+             SIGTERM ends the cards the way it always did"
+        );
+
+        // SAFETY: `set` is the set `block_signals` filled, and unblocking it in
+        // this thread is what puts the default action back.
+        unsafe {
+            libc::pthread_sigmask(libc::SIG_UNBLOCK, &set, std::ptr::null_mut());
+        }
+    }
+}
+
+/// Act on a signal that arrived: flip the cards, or go away.
+fn deliver(signal: libc::c_int) {
+    let Some(surface) = current() else {
+        return;
+    };
+
+    if signal == libc::SIGUSR1 {
+        surface.borrow_mut().toggle_visibility();
+    } else {
+        eprintln!("bibelot: signal {signal}: the cards are going away");
+
+        surface.borrow().application.quit();
     }
 }
 
 /// The command line, once it is known to be a run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Options {
-    /// The shell's socket.  `None` when no shell was named, which is the
-    /// session's case: read the settings file and watch it.
-    bus: Option<PathBuf>,
-    /// The shell's snapshot.  It is only read when the file exists.
+    /// The snapshot to draw, if one exists.  A session has none.
     settings: PathBuf,
     /// This program's own Scheme settings.
     config: PathBuf,
@@ -522,17 +668,18 @@ struct Options {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Invocation {
     Run(Options),
+    /// `--toggle`, `--show` or `--hide`: a verb for the program that is running.
+    Control(Verb),
     Version,
     Help,
 }
 
-/// Read the flags: the two a shell passes, the one a session passes, and the
-/// three that answer a person.
+/// Read the flags: the two that name a file, the three that ask the running
+/// program for something, and the three that answer a person.
 fn parse_arguments(arguments: impl Iterator<Item = String>) -> Result<Invocation, String> {
     let mut arguments = arguments;
     let mut options = Options {
-        bus: None,
-        settings: runtime_directory().join("widgets.json"),
+        settings: control::runtime_directory().join("widgets.json"),
         config: settings::default_config_path(),
         print_cards: false,
     };
@@ -544,7 +691,7 @@ fn parse_arguments(arguments: impl Iterator<Item = String>) -> Result<Invocation
         };
 
         match name.as_str() {
-            "--bus" | "--settings" | "--config" => {
+            "--settings" | "--config" => {
                 let value = match inline {
                     Some(value) if !value.is_empty() => value,
                     _ => arguments
@@ -553,11 +700,24 @@ fn parse_arguments(arguments: impl Iterator<Item = String>) -> Result<Invocation
                         .ok_or_else(|| format!("'{name}' needs a path"))?,
                 };
 
-                match name.as_str() {
-                    "--bus" => options.bus = Some(PathBuf::from(value)),
-                    "--settings" => options.settings = PathBuf::from(value),
-                    _ => options.config = PathBuf::from(value),
+                if name == "--settings" {
+                    options.settings = PathBuf::from(value);
+                } else {
+                    options.config = PathBuf::from(value);
                 }
+            }
+            "--toggle" | "--show" | "--hide" => {
+                if inline.is_some() {
+                    return Err(format!("'{name}' takes no value"));
+                }
+
+                let verb = match name.as_str() {
+                    "--toggle" => Verb::Toggle,
+                    "--show" => Verb::Show,
+                    _ => Verb::Hide,
+                };
+
+                return Ok(Invocation::Control(verb));
             }
             "--print-cards" => options.print_cards = true,
             "--version" | "-V" | "-v" => return Ok(Invocation::Version),
@@ -567,28 +727,6 @@ fn parse_arguments(arguments: impl Iterator<Item = String>) -> Result<Invocation
     }
 
     Ok(Invocation::Run(options))
-}
-
-/// The directory the shell keeps its socket and its snapshots in.  The three
-/// spellings are the ones the shell itself tries, in the same order, so a card
-/// program started by hand reads the same files the running shell wrote.
-fn runtime_directory() -> PathBuf {
-    if let Some(value) = std::env::var_os("WHELK_RUNTIME_DIR").filter(|value| !value.is_empty()) {
-        return PathBuf::from(value);
-    }
-
-    if let Some(value) = std::env::var_os("XDG_RUNTIME_DIR").filter(|value| !value.is_empty()) {
-        return PathBuf::from(value).join("whelk");
-    }
-
-    let temporary = std::env::var_os("TMPDIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
-
-    // SAFETY: `geteuid` takes no arguments and cannot fail.
-    let uid = unsafe { libc::geteuid() };
-
-    temporary.join(format!("whelk-{uid}"))
 }
 
 #[cfg(test)]
@@ -607,44 +745,47 @@ mod tests {
     }
 
     #[test]
-    fn the_shells_two_flags_are_read_in_either_order_or_with_an_equals() {
-        let run = options(&[
-            "--bus",
-            "/run/user/1000/whelk/bus.sock",
-            "--settings",
-            "/run/user/1000/whelk/widgets.json",
-        ]);
-
-        assert_eq!(
-            run.bus.as_deref(),
-            Some(Path::new("/run/user/1000/whelk/bus.sock"))
-        );
-        assert_eq!(
-            run.settings,
-            PathBuf::from("/run/user/1000/whelk/widgets.json")
-        );
-
-        let inline = options(&[
-            "--settings=/run/user/1000/whelk/widgets.json",
-            "--bus=/run/user/1000/whelk/bus.sock",
-        ]);
-
-        assert_eq!(inline, run);
-    }
-
-    #[test]
-    fn a_session_passes_only_its_own_settings_file() {
+    fn a_session_reads_its_own_settings_file() {
         let run = options(&["--config", "/home/joe/.config/bibelot/settings.scm"]);
 
-        assert_eq!(run.bus, None, "no socket is joined unless one is named");
         assert_eq!(
             run.config,
             PathBuf::from("/home/joe/.config/bibelot/settings.scm")
         );
-        // The shell's snapshot keeps its default, which simply is not a file.
+        // The snapshot keeps its default, which simply is not a file.
         assert_eq!(run.settings.file_name(), Some("widgets.json".as_ref()));
         assert!(!run.print_cards);
-        assert_eq!(options(&[]).bus, None, "no flag at all is a run");
+
+        let nothing = options(&[]);
+
+        assert_eq!(nothing.config, settings::default_config_path());
+        assert_eq!(nothing.settings, run.settings);
+    }
+
+    #[test]
+    fn the_snapshot_and_the_settings_file_are_read_in_either_order_or_with_an_equals() {
+        let run = options(&[
+            "--settings",
+            "/run/user/1000/bibelot/widgets.json",
+            "--config",
+            "/home/joe/.config/bibelot/settings.scm",
+        ]);
+
+        assert_eq!(
+            run.settings,
+            PathBuf::from("/run/user/1000/bibelot/widgets.json")
+        );
+        assert_eq!(
+            run.config,
+            PathBuf::from("/home/joe/.config/bibelot/settings.scm")
+        );
+
+        let inline = options(&[
+            "--config=/home/joe/.config/bibelot/settings.scm",
+            "--settings=/run/user/1000/bibelot/widgets.json",
+        ]);
+
+        assert_eq!(inline, run);
     }
 
     #[test]
@@ -652,6 +793,21 @@ mod tests {
         assert!(options(&["--print-cards"]).print_cards);
         assert!(options(&["--print-cards", "--config=x.scm"]).print_cards);
         assert!(!options(&["--config=x.scm"]).print_cards);
+    }
+
+    #[test]
+    fn the_three_verbs_are_not_a_run() {
+        assert_eq!(parse(&["--toggle"]), Ok(Invocation::Control(Verb::Toggle)));
+        assert_eq!(parse(&["--show"]), Ok(Invocation::Control(Verb::Show)));
+        assert_eq!(parse(&["--hide"]), Ok(Invocation::Control(Verb::Hide)));
+        // A verb is the whole invocation: the flags before it are read and the
+        // ones after it are not, and a verb never draws a card.
+        assert_eq!(
+            parse(&["--config", "/nowhere.scm", "--toggle"]),
+            Ok(Invocation::Control(Verb::Toggle))
+        );
+        assert!(parse(&["--toggle=yes"]).is_err(), "a verb takes no value");
+        assert!(parse(&["--wiggle"]).is_err(), "a verb is not invented");
     }
 
     #[test]
@@ -664,7 +820,7 @@ mod tests {
 
     #[test]
     fn a_flag_that_needs_a_path_and_has_none_is_an_error_with_a_reason() {
-        for flag in ["--bus", "--settings", "--config"] {
+        for flag in ["--settings", "--config"] {
             let error = parse(&[flag]).expect_err("a flag with no value is an error");
 
             assert!(error.contains(flag), "{error}");
@@ -672,6 +828,7 @@ mod tests {
         }
 
         assert!(parse(&["--nonsense"]).is_err());
+        assert!(parse(&["--bus", "/run/user/1000/whelk/bus.sock"]).is_err());
     }
 
     #[test]

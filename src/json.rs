@@ -11,10 +11,11 @@
 //! subset an IPC answer uses -- and owns its tree: a [`Json`] value contains its
 //! children, and lookups return references into it.
 //!
-//! The writer half exists for the control bus.  A card program is given the
-//! shell's socket and has to say `hello` and answer with a request of its own,
-//! which means writing one compact line of JSON; [`Json::line`] is that line,
-//! and the shapes it renders are exactly the ones the reader accepts.
+//! The writer half renders the same grammar back: [`Json::render`] is a
+//! document and [`Json::line`] is one compact line of it.  Nothing in the
+//! program writes JSON any more -- the cards draw from Scheme and keep no
+//! socket of their own that speaks it -- so the writer is kept as the reader's
+//! other half, and the parser's tests round-trip through it.
 
 use std::fmt;
 
@@ -595,17 +596,14 @@ mod tests {
     #[test]
     fn a_frame_renders_as_one_compact_line() {
         let frame = Json::object_of(vec![
-            ("id", Json::from(7)),
-            ("method", Json::from("hello")),
-            (
-                "params",
-                Json::object_of(vec![("role", Json::from("widgets"))]),
-            ),
+            ("generation", Json::from(7)),
+            ("config", Json::from("settings.scm")),
+            ("skin", Json::object_of(vec![("radius", Json::from(12))])),
         ]);
 
         assert_eq!(
             frame.line(),
-            "{\"id\":7,\"method\":\"hello\",\"params\":{\"role\":\"widgets\"}}\n"
+            "{\"generation\":7,\"config\":\"settings.scm\",\"skin\":{\"radius\":12}}\n"
         );
     }
 

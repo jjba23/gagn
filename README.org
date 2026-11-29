@@ -7,11 +7,10 @@ be looked at and picked up, not to hold the desk together.  These are the cards
 that float over a Wayland desktop -- a clock, the weather, a note -- and the
 machinery that keeps them placed, refreshed and skinned.
 
-This is the widget engine split out of [[https://github.com/jjba23/whelk][whelk]].  The cards, their readings,
-their placement file and their own Scheme configuration live here, and since the
-split they run in their own process.  A shell may start them with a snapshot of
-the cards it placed; a session with no shell starts them with their own Scheme
-settings file.  Either way the cards need no shell to be drawn.
+This is the widget engine that used to live inside a shell, and since 0.4.0 the
+cards are a program on their own: they read their own Scheme configuration, draw
+from it, and need no shell, no bus and no snapshot to be drawn.  A snapshot is
+still readable for a desktop written before the split.
 
 ## What it does
 
@@ -30,8 +29,8 @@ settings file.  Either way the cards need no shell to be drawn.
 - Its own settings language: `(bibelot config)` names the cards and the skin in
   Scheme, and the file is watched, so a save redraws the desktop.
 - A Scheme theme for the card's structural values and a final stylesheet.
-- Its own connection to the shell: hello, a reload on every new snapshot
-  generation, show/hide, and an exit when the shell goes away.
+- Local visibility: `SIGUSR1` flips the cards, and `--toggle`, `--show` and
+  `--hide` ask the program that is already running over its own control socket.
 
 ## Build and test
 
@@ -46,24 +45,15 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 The GTK cards themselves need a Wayland session; the suite covers the data,
-geometry, state, theme, the settings language, snapshot decoding and the bus
-client without one.  `tests/config.rs` and `tests/theme.rs` have no libtest
+geometry, state, theme, the settings language, snapshot decoding and the control
+socket without one.  `tests/config.rs` and `tests/theme.rs` have no libtest
 harness, because Guile is global and thread-affine: each binary has its own
-`main` and one runtime.  A card can be tried by letting whelk start it, or the
-cards without a shell by `bibelot --config ...`; `--print-cards` is the same
-decode without a display.
+`main` and one runtime.  A card can be tried with `bibelot --config ...`;
+`--print-cards` is the same decode without a display.
 
 ## Running it
 
-A shell starts the cards with the socket it answers on and the snapshot it
-wrote:
-
-```sh
-bibelot --bus /run/user/1000/whelk/bus.sock --settings /run/user/1000/whelk/widgets.json
-```
-
-A session with no shell starts them with its own settings file, or with nothing
-at all:
+The cards are started with their own settings file, or with nothing at all:
 
 ```sh
 bibelot --config ~/.config/bibelot/settings.scm
@@ -71,23 +61,36 @@ bibelot --config ~/.config/bibelot/settings.scm
 
 | Flag | What it is |
 | --- | --- |
-| `--bus SOCKET` | join the shell's control socket; no socket is opened when the flag is left out |
-| `--settings FILE` | the `widgets.json` snapshot to draw (`$WHELK_RUNTIME_DIR/widgets.json`) |
 | `--config FILE` | this program's own Scheme settings (`$XDG_CONFIG_HOME/bibelot/settings.scm`) |
+| `--settings FILE` | read a `widgets.json` snapshot instead, when one exists (`$XDG_RUNTIME_DIR/bibelot/widgets.json`) |
 | `--print-cards` | print the decoded cards and skin and exit, with no display |
+| `--toggle` | flip the cards of the running bibelot and exit |
+| `--show` | show the cards of the running bibelot and exit |
+| `--hide` | hide the cards of the running bibelot and exit |
 | `--version`, `-V` | print the version and exit |
 | `--help`, `-h` | print the usage and exit |
 
 The cards are read from `--settings` when that file exists, from `--config` when
 it does not, and from a desktop with no cards and the built-in skin when neither
-does.  A snapshot wins over the settings file because a shell that wrote one
+does.  A snapshot wins over the settings file because whoever wrote one
 evaluated the same settings and applied the user's GUI overrides to them.
 
 A save of the settings file redraws the cards without anything having to
-announce it; a shell's snapshot is re-read when the shell announces its new
-generation.  A file that is missing, unreadable, or in a version this program
-does not know is reported on stderr and the cards already on screen stay.
-Nothing about a bad file ends the program.
+announce it; a snapshot is re-read when its generation moves.  A file that is
+missing, unreadable, or in a version this program does not know is reported on
+stderr and the cards already on screen stay.  Nothing about a bad file ends the
+program.
+
+A running bibelot flips its cards on `SIGUSR1` and ends on `SIGTERM` or `SIGINT`
+with exit code 0:
+
+```sh
+kill -USR1 "$(pgrep -x bibelot)"
+kill -TERM "$(pgrep -x bibelot)"
+```
+
+A card placed before the split keeps its place: the state file is still keyed on
+the file the cards were configured from.
 
 ## The settings file
 
@@ -255,34 +258,40 @@ bibelot --print-cards --config ~/.config/bibelot/settings.scm
 
 It prints the decoded cards, their options and the material they wear, and exits.
 
-## The control bus
+## The control socket
 
-The protocol is =docs/ipc.org= in the whelk repository: one JSON object per
-line, in both directions, over the session's Unix socket.  `src/client.rs` is
-the whole client; it reads the socket on its own thread and hands the frames to
-the GTK main loop in the order they arrived, so an event that arrives while the
-program is busy is late, never lost, and a dead socket never blocks a paint.
+There is no control bus and nothing to reconnect to.  What a shell used to send
+over its socket is local now, and the two halves are a signal and a verb.
 
-What bibelot sends:
+`SIGUSR1` flips the cards.  The signal is blocked in every thread and waited for
+on one thread of its own, which marshals the flip onto the GTK main loop -- where
+the cards live -- so nothing runs in a signal's own context.
 
-| Frame | When |
-| --- | --- |
-| `{"method":"hello","params":{"role":"widgets"}}` | on every connection, including every reconnection |
+`--toggle`, `--show` and `--hide` are the same flip for a keybinding or a menu.
+They find the bibelot that is running through a per-user Unix socket,
+`$XDG_RUNTIME_DIR/bibelot/control.sock`, and speak one line each way:
 
-The shell's own vocabulary is open to the program (=ping=, =command=,
-=clipboard.*=, =menu.*=, =preference.set=); the cards need none of it yet.
-Replies are matched by the request's `id`, and a refused request is a line on
-stderr, never a state to unwind.
+```text
+-> toggle
+<- ok shown
+<- ok hidden
+<- error <reason>
+```
 
-What bibelot acts on:
+The verbs are `toggle`, `show` and `hide`; the answer is `ok shown`, `ok hidden`
+or `error <reason>`.  A verb with nothing running says
+`no bibelot is running (no control socket at ...)` and exits 1, and a
+`--toggle` never rewrites the user's Scheme file: visibility is runtime state,
+and the next save of the settings file is what replaces it.
 
-| Event | What it does |
-| --- | --- |
-| `config-changed` | re-read the source and rebuild; a shell's snapshot only when the generation moved |
-| `widgets.toggle` | hide every card, or show them again |
-| `widgets.show` | show every card |
-| `widgets.hide` | hide every card |
-| `quit` | exit |
+The socket lives in a `0700` directory, is mode `0600`, and the peer uid of every
+connection is checked with `SO_PEERCRED`, so another user on the machine cannot
+hide the desktop.  A socket file left behind by a killed program is taken over by
+the next one; a socket another bibelot is *answering* on is not.  The second
+bibelot reports that the first owns the socket and keeps drawing its own cards,
+and the file is unlinked when the program exits.
+
+`SIGTERM` and `SIGINT` end the program, which exits 0 and unlinks the socket.
 
 A hidden card keeps its surface and its timers, so showing it again is instant.
 A rebuild only replaces what changed: `Widgets::build` keeps the cards it
@@ -290,17 +299,13 @@ already has when the configuration, the material, the theme, the outputs and
 the state file are the same, because a settings save must not restart a note's
 file watch or a player's MPRIS subscription.
 
-If the socket is gone -- the shell is restarting -- the client says so once and
-tries again after 100 ms, doubling to two seconds while the shell stays away.
-The cards already drawn stay on the desktop throughout.
-
 ## The snapshot
 
-A snapshot is one of the two ways the cards learn what they are.  The shell
-writes three of them into its runtime directory; bibelot reads =widgets.json=,
-which starts with `{"version":1,"generation":N,"whelk":"X.Y.Z"}` and carries the
-cards, the first bar's skin (frosted-glass finish included) and the generation
-that reload is keyed by.  `src/document.rs` decodes it:
+A snapshot is the other way the cards can learn what they are, kept for a
+desktop written before the shell went away.  It is a =widgets.json= that starts
+with `{"version":1,"generation":N,"whelk":"X.Y.Z"}` and carries the cards, the
+first bar's skin (frosted-glass finish included) and the generation that reload
+is keyed by.  `src/document.rs` decodes it:
 
 - a version other than 1 is refused, and the error names the version it saw;
 - the geometry, monitor, size family and anchor of every card become a
@@ -317,8 +322,8 @@ The other way is the settings file above, and it produces the *same*
 `bibelot::document::Snapshot`: `src/settings.rs` reads `(bibelot config)` through
 the process's one Guile runtime, `document::card_from_alist` and
 `document::skin_from_alist` decode each row with the rules on this page, and the
-generation is 0 because a file has no shell generation.  Whichever way a
-desktop arrived, `Widgets::build` sees the same types.
+generation is 0 because a file has no generation.  Whichever way a desktop
+arrived, `Widgets::build` sees the same types.
 
 The theme is deliberately not in either of them; see below.
 
@@ -339,34 +344,32 @@ The Guix package needs Rust 1.92, so build it with the pinned channel:
 
 ## The host contract
 
-WheLK starts bibelot as a program; it no longer links it.  What used to be a
-function call is now the snapshot and the bus described above, and the program
-finds the shell through `--bus` and the cards through `--settings`.  Neither is
-required: a session with no shell starts the program with `--config` and it reads
-its own settings.
+Bibelot is a program: no host links it any more, and nothing starts it with a
+socket.  `--settings` is still read when a snapshot exists, so a desktop written
+before 0.4.0 draws unchanged; `--config` is what a session passes and what the
+program reads its own settings from.
 
-`bibelot::Widgets::build` is still the call the program makes once it has
-decoded a snapshot: the GTK application, the typed card configs, a
-`bibelot::Skin`, a `bibelot::Theme` and the settings path (which is what the
-state file is keyed by).  A card that names its own `#:foreground`,
+`bibelot::Widgets::build` is the call the program makes once it has decoded a
+snapshot (from Scheme or from a file): the GTK application, the typed card
+configs, a `bibelot::Skin`, a `bibelot::Theme` and the settings path (which is
+what the state file is keyed by).  A card that names its own `#:foreground`,
 `#:background`, `#:accent`, `#:opacity`, `#:blur`, `#:radius`, `#:shine`,
 `#:reflection` or `#:flare` changes only what it named.  The card classes keep
-the `whelk-widget-*` names so settings written for the shell before the split
-still select them.
+the `whelk-widget-*` names so settings written before the split still select
+them.
 
 The state file that remembers dragged positions is keyed by the file the cards
 were configured from: `widgets-settings.ini` when the program read its own
-`settings.scm`, and `widgets-widgets.json.ini` when a shell handed over a
-snapshot.  Either way a card placed before the split keeps its place.
+`settings.scm`, and `widgets-widgets.json.ini` when a snapshot was handed over.
+Either way a card placed before the split keeps its place.
 
 ## The Scheme theme
 
-The theme is read by bibelot itself, not by the shell: the card rhythm and the
-extra stylesheet are the cards' business, and the shell has no reason to load
-Scheme for them.  The program starts one Guile runtime (Guile is global and
-thread-affine, so there can only be one per process), reads the user's module on
-startup and again on every reload, and falls back to `Theme::default()` when the
-runtime or the file cannot be read.
+The theme is read by bibelot itself: the card rhythm and the extra stylesheet
+are the cards' business.  The program starts one Guile runtime (Guile is global
+and thread-affine, so there can only be one per process), reads the user's
+module on startup and again on every reload, and falls back to
+`Theme::default()` when the runtime or the file cannot be read.
 
 `scheme/bibelot/theme.scm` carries the defaults.  It returns an alist from
 `widget-theme`:
@@ -397,15 +400,15 @@ directory is never one of them.
 
 | Path | What lives there |
 | --- | --- |
-| `src/main.rs` | the `bibelot` program: flags, the GTK application, the source order, the config watch, the bus events |
+| `src/main.rs` | the `bibelot` program: flags, the GTK application, the source order, the config watch, the signals |
 | `src/document.rs` | `widgets.json` (and the alists `(bibelot config)` writes) decoded into cards and a skin, and the theme read from Scheme |
 | `src/settings.rs` | the settings file: its path, its Scheme load path, and the snapshot it decodes into |
-| `src/client.rs` | the shell's control socket: hello, requests, events, reconnection |
+| `src/control.rs` | the per-user control socket: `toggle`, `show` and `hide`, one line each way |
 | `src/widgets.rs` | the kind catalogue, geometry, pure readings and the typed config |
 | `src/desktopwidgets.rs` | the GTK surfaces, drag, timers and the manager |
 | `src/widgetstate.rs` | the placement and per-widget state file |
 | `src/batterybar.rs`, `src/cpubar.rs`, `src/memorybar.rs` | the system readings |
-| `src/mpris.rs`, `src/command.rs`, `src/format.rs`, `src/json.rs`, `src/sources.rs` | the readers the cards share, and the JSON the bus speaks |
+| `src/mpris.rs`, `src/command.rs`, `src/format.rs`, `src/json.rs`, `src/sources.rs` | the readers the cards share |
 | `src/visualizer.rs` | one cava process per visualizer card |
 | `src/skin.rs`, `src/style.rs`, `src/frost.rs` | the host palette turned into a card stylesheet |
 | `src/theme.rs`, `src/guile.rs` | `(bibelot theme)`, `(bibelot config)` and the one Guile boundary |
