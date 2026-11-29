@@ -1,0 +1,39 @@
+# Template file for 'gagn'
+#
+# SPDX-License-Identifier: MIT
+#
+# gagn draws the desktop widget cards itself: sixteen card kinds, the placement
+# rules, the theme and the Scheme settings language are all in the crate, so the
+# package needs the GTK stack, Guile and the Wayland client libraries and
+# nothing else.  There is no daemon behind it and no session manager to talk to,
+# which is why it builds and runs unchanged on Void.
+#
+# Copy this file to void-packages/srcpkgs/gagn/template, fill the checksum with
+# `xgensum -i gagn`, then `./xbps-src pkg gagn`.  A template cannot hold the
+# checksum of the archive that would contain it, so it stays empty until the
+# release that ships this directory is tagged.
+pkgname=gagn
+version=0.5.0
+revision=1
+build_style=cargo
+hostmakedepends="pkg-config"
+makedepends="gtk4-devel gtk4-layer-shell-devel guile-devel wayland-devel"
+depends="gtk4 gtk4-layer-shell guile hicolor-icon-theme"
+short_desc="Floating desktop widget cards in Rust, GTK4 and GNU Guile Scheme"
+maintainer="Josep Bigorra <jjbigorra@gmail.com>"
+license="MIT"
+homepage="https://github.com/jjba23/gagn"
+changelog="https://raw.githubusercontent.com/jjba23/gagn/trunk/NEWS.org"
+distfiles="${homepage}/archive/refs/tags/v${version}.tar.gz"
+checksum=
+
+do_install() {
+	# scripts/install.sh stages the binary, both Scheme modules -- (gagn
+	# config) and (gagn theme) -- the documents and the licence, which is the
+	# tree the Guix and Nix recipes install.  The cargo build style compiles
+	# into target/$RUST_TARGET/release; --binary names that binary so nothing
+	# is built twice.  Staging only one of the two modules would draw the
+	# cards with the built-in everything.
+	scripts/install.sh --prefix=/usr --destdir="${DESTDIR}" \
+		--binary="target/${RUST_TARGET}/release/${pkgname}"
+}

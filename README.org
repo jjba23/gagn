@@ -166,6 +166,140 @@ guix shell -m manifest.scm
 nix-build -E 'with import <nixpkgs> {}; callPackage ./default.nix {}'
 #+end_src
 
+The expression installs the binary, both Scheme modules, the card
+documentation and the licence, and runs the card tests with =HOME= and
+=XDG_RUNTIME_DIR= pointed at the build directory, so no compositor is needed.
+
+** Debian and Ubuntu
+
+=packaging/debian= is a debhelper source package over the same tree.  dpkg
+expects its rules in =./debian=, so the build links that directory into the root
+for as long as it takes:
+
+#+begin_src sh
+sudo apt install cargo rustc pkg-config libgtk-4-dev libgtk4-layer-shell-dev \
+                 guile-3.0-dev libwayland-dev libglib2.0-dev
+
+ln -s packaging/debian debian
+dpkg-buildpackage -b -uc -us       # -> ../gagn_0.5.0-1_amd64.deb
+rm debian
+
+sudo apt install ../gagn_0.5.0-1_amd64.deb
+#+end_src
+
+Two caveats, both about the toolchain rather than about gagn: the crate needs
+Rust 1.92 (edition 2024), so a release whose =rustc= is older must be built with
+a newer one, and =cargo build= wants the crates.io registry, which a hermetic
+package build reaches only after =cargo vendor= and a =.cargo/config.toml=
+source replacement (then add =--offline= to the cargo commands in
+=packaging/debian/rules=).
+
+The package depends on the GTK 4 stack, Guile and the Wayland client and on
+nothing else.  The system readings come from =/sys= and =/proc= directly, and a
+card whose reading this machine cannot offer hides itself instead of failing;
+a card that does need another program — a media player on the session bus, or
+=cava= for the visualizer — hides the same way when that program is absent.
+
+** Void Linux
+
+=packaging/voidlinux/template= is the =xbps-src= recipe, and Void is the
+distribution gagn was written to behave on: no systemd, no session bus
+assumptions, no daemon.  Copy it, fill the checksum, build:
+
+#+begin_src sh
+cp packaging/voidlinux/template ~/void-packages/srcpkgs/gagn/template
+cd ~/void-packages
+xgensum -i gagn            # writes the checksum of the release tarball
+./xbps-src pkg gagn
+xi -f gagn                 # as root
+#+end_src
+
+The recipe installs the binary, =(gagn config)=, =(gagn theme)=, the documents
+and the licence under =/usr=; its =depends= is =gtk4=, =gtk4-layer-shell=,
+=guile= and =hicolor-icon-theme=, because a card that reads the battery does so
+from =/sys/class/power_supply= and not through a session service.
+
+** Arch Linux
+
+=packaging/arch/PKGBUILD= builds the same tree with the same installer.  Copy it
+to a scratch directory first: =makepkg= writes =src/=, =pkg/= and the package
+beside the PKGBUILD.
+
+#+begin_src sh
+mkdir -p /tmp/gagn-arch && cp packaging/arch/PKGBUILD /tmp/gagn-arch/
+cd /tmp/gagn-arch
+updpkgsums          # fills the checksum of the release tarball
+makepkg -si         # build, then install with pacman
+#+end_src
+
+The PKGBUILD's =pkgver= moves with every release, and =scripts/release.sh
+check= refuses one where it and =Cargo.toml= disagree.  =cava= is an
+=optdepend=, not a dependency: the visualizer cards are the only ones that use
+it, and without it they hide.
+
+** openSUSE and Fedora (an RPM)
+
+=packaging/opensuse/gagn.spec= is a plain RPM spec, with the rpmlint filters and
+the OBS =_service= beside it.  Locally, =rpmbuild= wants the archive in its own
+source directory, so make one from the tag:
+
+#+begin_src sh
+topdir=$(mktemp -d)
+mkdir -p "$topdir/SOURCES"
+git archive --format=tar.gz --prefix=gagn-0.5.0/ \
+    -o "$topdir/SOURCES/gagn-0.5.0.tar.gz" HEAD
+rpmbuild -bb --define "_topdir $topdir" packaging/opensuse/gagn.spec
+#+end_src
+
+On the [[https://build.opensuse.org][Open Build Service]] the =_service= does
+that step from the =trunk= tag, so nothing has to be packed by hand: submit the
+three files in =packaging/opensuse/= and OBS fetches, archives and builds the
+release.  The spec is portable to Fedora — the build requirements are all
+=pkgconfig(...)= names — with the Fedora spellings of the same libraries.
+
+One caveat, the same one the Debian and Void recipes carry: an OBS build has no
+network, so a build that would fetch crates.io vendors the registry first (the
+=cargo_vendor= service) and adds =--offline=.  =makepkg= has the network, so
+only a deliberately hermetic Arch build needs that step.
+
+** Testing the packages on each distribution
+
+=scripts/distro-build.sh= builds every recipe in its own distribution, in a
+container, and installs the result the way that distribution installs one:
+
+#+begin_src sh
+scripts/distro-build.sh --list                 # debian ubuntu fedora opensuse arch void
+scripts/distro-build.sh                        # all six, one after another
+scripts/distro-build.sh --distro arch --distro debian
+#+end_src
+
+It needs =podman= or =docker= and nothing else: the toolchain, the build inputs
+and the runtime libraries are installed inside the image.  A run copies the
+working tree in -- not the tag -- so what is tested is what is about to be
+committed, and then:
+
+| Distribution    | What the run does                                                            |
+|-----------------+------------------------------------------------------------------------------|
+| Debian, Ubuntu  | =dpkg-buildpackage= from =packaging/debian=, then =apt install= of the result |
+| Fedora, openSUSE | =rpmbuild -bb= of =packaging/opensuse/gagn.spec=, then the distro's install  |
+| Arch            | =makepkg= of =packaging/arch/PKGBUILD= as an unprivileged user, then =pacman -U= |
+| Void            | the template's own build and install steps, with the packages it declares    |
+
+The last step is always the same: the installed =gagn= answers its headless
+checks -- =--version= and =--print-cards= -- with no display
+and no compositor, which fails if the package did not carry its Scheme modules.
+Scheme modules.  Everything a run keeps is under =dist/containers/<distro>/=:
+the script that ran (=run.sh=), its log (=build.log=) and the package it built
+(=artifacts/=).
+
+#+begin_note
+Void is the one replay rather than a real =xbps-src= run: that needs a
+void-packages checkout of a gigabyte and a half, and a template gets the
+dependency names and the staging path wrong far more often than anything else.
+The run installs exactly the packages the template's =depends= names, so a wrong
+name fails here.
+#+end_note
+
 ** From a checkout, with the installer
 
 #+begin_src sh
@@ -176,11 +310,12 @@ The installer builds and stages the program, =(gagn config)=, =(gagn theme)=
 and the documentation.  Both halves matter: a program that looks for its
 settings language under its own prefix needs the modules installed beside it.
 
-| Flag             | What it does                                        |
-|------------------+-----------------------------------------------------|
-| =--prefix DIR=   | install under =DIR= (default: =/usr/local=)          |
-| =--destdir DIR=  | stage under =DIR=, as package recipes do            |
-| =--no-build=     | install the =target/release/gagn= already built      |
+| Flag             | What it does                                                |
+|------------------+-------------------------------------------------------------|
+| =--prefix DIR=   | install under =DIR= (default: =/usr/local=)                  |
+| =--destdir DIR=  | stage under =DIR=, as the Debian and Void recipes do         |
+| =--binary PATH=  | install this =gagn= instead of building one                  |
+| =--no-build=     | install the =target/release/gagn= that is already built      |
 
 ** Just build it
 
@@ -738,6 +873,8 @@ desktop is never disturbed by a bad file.
 | =tests/config.rs=, =tests/theme.rs= | the two Scheme modules, read without a display (no libtest harness: Guile is thread-affine) |
 | =docs/widgets.org= | the engine's internals and host contract |
 | =docs/gagn-banner.svg= | the artwork at the top of this page |
+| =packaging/= | the Debian, Void Linux, Arch and openSUSE recipes |
+| =scripts/install.sh=, =scripts/release.sh= | the one install path every recipe runs, and the release gate |
 | =NEWS.org= | the changelog |
 
 * Contributing

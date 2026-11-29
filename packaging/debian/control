@@ -1,0 +1,29 @@
+Source: gagn
+Section: x11
+Priority: optional
+Maintainer: Josep Bigorra <jjbigorra@gmail.com>
+Build-Depends: debhelper-compat (= 13),
+               cargo,
+               rustc,
+               pkg-config,
+               libgtk-4-dev,
+               libgtk4-layer-shell-dev,
+               guile-3.0-dev,
+               libwayland-dev,
+               libglib2.0-dev
+Standards-Version: 4.6.2
+Homepage: https://github.com/jjba23/gagn
+Rules-Requires-Root: no
+
+Package: gagn
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, guile-3.0
+Description: floating desktop widget cards for GTK4, configured in Scheme
+ gagn places widget cards on the desktop: a clock, a calendar, processor and
+ memory load, a battery, a media player, a weather card and more, each one a
+ small layer-shell surface of its own.
+ .
+ The cards, their placement and their refresh cadence are described in a GNU
+ Guile Scheme settings file that gagn evaluates itself with libguile, and the
+ theme is a second Scheme module.  It is a program, not a shell plugin: no
+ daemon, no snapshot writer and no socket are needed for the cards to appear.

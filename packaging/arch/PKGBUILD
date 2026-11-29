@@ -1,0 +1,68 @@
+# gagn -- floating desktop widget cards in Rust, GTK4 and GNU Guile Scheme
+#
+# SPDX-License-Identifier: MIT
+
+# Maintainer: Josep Bigorra <jjbigorra@gmail.com>
+pkgname=gagn
+pkgver=0.5.0
+pkgrel=1
+pkgdesc="Floating desktop widget cards in Rust, GTK4 and GNU Guile Scheme"
+arch=('x86_64' 'aarch64')
+url="https://github.com/jjba23/gagn"
+license=('MIT')
+
+depends=(
+  'glib2'
+  'gtk4'
+  'gtk4-layer-shell'
+  'guile'
+  'hicolor-icon-theme'
+  'wayland'
+)
+
+makedepends=(
+  'cargo'
+  'pkgconf'
+  'rust'
+)
+
+# The cards read the machine directly, so most kinds need nothing else.  The
+# two that do are optional: a visualizer card without cava hides, and a media
+# card without a player on the session bus hides.
+optdepends=(
+  'cava: the visualizer cards'
+  'pipewire: cards that read the audio sink (wpctl)'
+)
+
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+# A tarball cannot carry the checksum of itself: run `updpkgsums' in this
+# directory once the release that ships this PKGBUILD is tagged, and commit what
+# it writes.  SKIP is a placeholder until then, not a policy.
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  # `cargo build' fetches crates.io.  A hermetic build vendors the registry
+  # first (cargo vendor, plus a .cargo/config.toml source replacement) and adds
+  # --offline here.
+  cargo build --locked --release --bin gagn
+}
+
+check() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  # The card tests do not map a window: geometry, the readings and both Scheme
+  # modules are decided without a display.
+  cargo test --locked
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  # One installer for every recipe: scripts/install.sh stages the binary, both
+  # Scheme modules -- (gagn config) and (gagn theme) -- the card documentation,
+  # the README, the NEWS, the banner and the licence.  Staging only one of the
+  # two modules would draw the cards with the built-in everything.
+  scripts/install.sh --prefix /usr --destdir "$pkgdir" --no-build
+}
