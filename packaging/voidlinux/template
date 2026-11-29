@@ -25,7 +25,7 @@ license="MIT"
 homepage="https://github.com/jjba23/gagn"
 changelog="https://raw.githubusercontent.com/jjba23/gagn/trunk/NEWS.org"
 distfiles="${homepage}/archive/refs/tags/v${version}.tar.gz"
-checksum=6c34ae37ef06124c3f84eb1ce811edd49c691acea8e5803d323064dfb11b4230
+checksum=82c9aef57e8a1ec52418384255ee5ebbf50b223943b288691f18d4c0313e8865
 
 do_install() {
 	# scripts/install.sh stages the binary, both Scheme modules -- (gagn
