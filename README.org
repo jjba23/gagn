@@ -16,8 +16,6 @@
 [[https://img.shields.io/badge/Nix-recipe-5277c3.svg]]
 [[https://img.shields.io/badge/Guix-recipe-ffcc00.svg]]
 
-* gagn in five seconds
-
 =gagn= draws floating desktop widget cards on a Wayland desktop: a clock, the
 weather, a note, your batteries, whatever earns its place on the screen.  You
 describe the cards in Scheme, save the file, and the desktop redraws.  There is
