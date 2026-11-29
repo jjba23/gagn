@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+# gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 #
 # SPDX-License-Identifier: MIT
 #
-# One release has to agree in Cargo.toml and default.nix.  Keep that agreement
-# checkable, and keep the tag, tarball, checksum and GitHub release in one
-# reproducible path.
+# One release has to agree in Cargo.toml, default.nix and guix.scm.  Keep that
+# agreement checkable, and keep the tag, tarball, checksum and GitHub release in
+# one reproducible path.
 set -euo pipefail
 unset CDPATH
 
@@ -34,7 +34,7 @@ set-version Update both manifests to VERSION.
 verify      Run the Rust tests, the install smoke test, and the Nix and Guix
             packages when those tools are installed.
 publish     Verify, create and push the tag, build a tarball/checksum, and
-            create the GitHub release.  BIBELOT_RELEASE_NOTES may point at a
+            create the GitHub release.  GAGN_RELEASE_NOTES may point at a
             Markdown file; otherwise GitHub generates the notes.
 
 The worktree must be clean before check/publish.  publish pushes the current
@@ -55,6 +55,10 @@ nix_version() {
   sed -n 's/^  version = "\([^"]*\)";/\1/p' default.nix | head -n 1
 }
 
+guix_version() {
+  sed -n 's/^    (version "\([^"]*\)")/\1/p' guix.scm | head -n 1
+}
+
 check_version() {
   local expected=$1
   local actual
@@ -69,6 +73,10 @@ check_version() {
   actual=$(nix_version)
   [[ "$actual" == "$expected" ]] ||
     die "default.nix is '$actual', expected '$expected'"
+
+  actual=$(guix_version)
+  [[ "$actual" == "$expected" ]] ||
+    die "guix.scm is '$actual', expected '$expected'"
 }
 
 current_version() {
@@ -105,6 +113,7 @@ update_version() {
 
   sed -i "0,/^version = \"[^\"]*\"/s//version = \"${version}\"/" Cargo.toml
   sed -i "s/^  version = \"[^\"]*\";/  version = \"${version}\";/" default.nix
+  sed -i "s/^    (version \"[^\"]*\")/    (version \"${version}\")/" guix.scm
 }
 
 verify() {
@@ -118,14 +127,14 @@ verify() {
   cargo clippy --all-targets --locked -- -D warnings
   cargo test --locked
 
-  smoke_dir=$(mktemp -d "${TMPDIR:-/tmp}/bibelot-smoke.XXXXXX")
+  smoke_dir=$(mktemp -d "${TMPDIR:-/tmp}/gagn-smoke.XXXXXX")
 
   scripts/install.sh --prefix=/usr --destdir="$smoke_dir/dest"
-  [[ -x "$smoke_dir/dest/usr/bin/bibelot" ]] ||
+  [[ -x "$smoke_dir/dest/usr/bin/gagn" ]] ||
     die "the staged program is missing"
-  [[ -f "$smoke_dir/dest/usr/share/guile/site/3.0/bibelot/config.scm" ]] ||
+  [[ -f "$smoke_dir/dest/usr/share/guile/site/3.0/gagn/config.scm" ]] ||
     die "the staged settings language is missing"
-  [[ -f "$smoke_dir/dest/usr/share/guile/site/3.0/bibelot/theme.scm" ]] ||
+  [[ -f "$smoke_dir/dest/usr/share/guile/site/3.0/gagn/theme.scm" ]] ||
     die "the staged Scheme theme is missing"
 
   if command -v nix-build >/dev/null 2>&1; then
@@ -153,23 +162,23 @@ publish() {
   verify
 
   mkdir -p dist
-  local tarball="dist/bibelot-${version}.tar.gz"
-  git archive --format=tar.gz --prefix="bibelot-${version}/" \
+  local tarball="dist/gagn-${version}.tar.gz"
+  git archive --format=tar.gz --prefix="gagn-${version}/" \
     -o "$tarball" HEAD
   sha256sum "$tarball" >"${tarball}.sha256"
 
-  git tag -a "v${version}" -m "bibelot ${version}"
+  git tag -a "v${version}" -m "gagn ${version}"
   git push origin "$(git branch --show-current)"
   git push origin "v${version}"
 
-  if [[ -n "${BIBELOT_RELEASE_NOTES:-}" ]]; then
-    [[ -f "$BIBELOT_RELEASE_NOTES" ]] ||
-      die "BIBELOT_RELEASE_NOTES does not exist: $BIBELOT_RELEASE_NOTES"
-    gh release create "v${version}" --title "bibelot ${version}" \
-      --notes-file "$BIBELOT_RELEASE_NOTES" \
+  if [[ -n "${GAGN_RELEASE_NOTES:-}" ]]; then
+    [[ -f "$GAGN_RELEASE_NOTES" ]] ||
+      die "GAGN_RELEASE_NOTES does not exist: $GAGN_RELEASE_NOTES"
+    gh release create "v${version}" --title "gagn ${version}" \
+      --notes-file "$GAGN_RELEASE_NOTES" \
       "$tarball" "${tarball}.sha256"
   else
-    gh release create "v${version}" --title "bibelot ${version}" \
+    gh release create "v${version}" --title "gagn ${version}" \
       --generate-notes "$tarball" "${tarball}.sha256"
   fi
 }

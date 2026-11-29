@@ -1,10 +1,9 @@
-// bibelot -- a lock screen and session authenticator written in Rust, GTK4 and
-// GNU Guile Scheme
+// gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 //
 // SPDX-License-Identifier: MIT
 // Copyright © Josep Bigorra <jjbigorra@gmail.com>
 
-//! A small, safe Guile runtime for loading bibelot's real Scheme configuration.
+//! A small, safe Guile runtime for loading gagn's real Scheme configuration.
 //!
 //! The boundary has three rules:
 //!
@@ -18,8 +17,8 @@
 //! uses no unsafe blocks except the two `extern "C"` callbacks Guile calls
 //! back into; the C ABI stays in one reviewable place.
 //!
-//! One runtime serves both Scheme modules this crate reads: `(bibelot theme)`
-//! for the card's rhythm and `(bibelot config)` for the cards themselves.  A
+//! One runtime serves both Scheme modules this crate reads: `(gagn theme)`
+//! for the card's rhythm and `(gagn config)` for the cards themselves.  A
 //! handle is the process's runtime, not a module's, which is why the settings
 //! reader ([`crate::settings`]) borrows it rather than starting a second one.
 
@@ -203,11 +202,11 @@ impl Guile {
     /// the same second can read yesterday's settings.  A configuration file is
     /// small, and compiling it again on every save is the cheaper mistake.
     ///
-    /// `(bibelot config)` is imported and reset first, so a file that sets only
+    /// `(gagn config)` is imported and reset first, so a file that sets only
     /// some of what the previous one set cannot inherit the rest.
     pub fn load(&self, config: &Path) -> Result<(), GuileError> {
-        self.eval("(use-modules (bibelot config))")?;
-        self.call_public_config("reset-bibelot!")?;
+        self.eval("(use-modules (gagn config))")?;
+        self.call_public_config("reset-gagn!")?;
 
         let source = std::fs::read_to_string(config).map_err(|error| {
             GuileError::Evaluation(format!("could not read {}: {error}", config.display()))
@@ -217,34 +216,34 @@ impl Guile {
     }
 
     /// The desktop the loaded configuration describes: the alist
-    /// `(bibelot config)` builds, with its skin and its card rows.
+    /// `(gagn config)` builds, with its skin and its card rows.
     pub fn snapshot(&self) -> Result<Vec<(String, SchemeValue)>, GuileError> {
-        self.eval("(use-modules (bibelot config))")?;
+        self.eval("(use-modules (gagn config))")?;
 
-        let value = self.call_public_config("bibelot-snapshot->alist")?;
+        let value = self.call_public_config("gagn-snapshot->alist")?;
         let _root = Root::new(value);
 
         match self.value(value)? {
             SchemeValue::Alist(entries) => Ok(entries),
             other => Err(GuileError::Evaluation(format!(
-                "(bibelot-snapshot->alist) answered {} instead of an alist",
+                "(gagn-snapshot->alist) answered {} instead of an alist",
                 describe(&other)
             ))),
         }
     }
 
-    /// Call `name` in `(bibelot config)` and return its value.
+    /// Call `name` in `(gagn config)` and return its value.
     fn call_public_config(&self, name: &str) -> Result<sys::Scm, GuileError> {
         let name = CString::new(name).map_err(|_| {
             GuileError::Evaluation("Scheme procedure name contains a NUL byte".to_owned())
         })?;
 
         self.catch(|| {
-            let procedure = sys::public_ref(c"bibelot config", &name);
+            let procedure = sys::public_ref(c"gagn config", &name);
 
             if procedure.is_null() {
                 return Err(GuileError::Evaluation(format!(
-                    "(bibelot config) has no procedure '{}'",
+                    "(gagn config) has no procedure '{}'",
                     name.to_string_lossy()
                 )));
             }
@@ -255,18 +254,18 @@ impl Guile {
 
     /// Read the widget theme, optionally after evaluating `config`.
     ///
-    /// The file is evaluated inside `(bibelot theme)`, so it can call
+    /// The file is evaluated inside `(gagn theme)`, so it can call
     /// `configure-widgets!` with no import of its own.  A missing file is not
     /// an error: the module's defaults are the theme.  A file that raises is an
     /// error, and the caller falls back to [`Theme::default`] rather than
     /// presenting a desktop with half a theme.
     pub fn theme(&self, config: Option<&Path>) -> Result<Theme, GuileError> {
-        self.eval("(use-modules (bibelot theme))")?;
+        self.eval("(use-modules (gagn theme))")?;
 
         // Each read starts from the module's defaults, so a configuration that
         // sets two keys cannot inherit the previous read's third one.
         let reset = self.catch(|| {
-            let procedure = sys::public_ref(c"bibelot theme", c"reset-widget-theme!");
+            let procedure = sys::public_ref(c"gagn theme", c"reset-widget-theme!");
 
             Ok(sys::call_0(procedure))
         })?;
@@ -282,11 +281,11 @@ impl Guile {
                 ))
             })?;
             let path = scheme_string_literal(path);
-            let module = self.catch(|| Ok(sys::resolve_module(c"bibelot theme")))?;
+            let module = self.catch(|| Ok(sys::resolve_module(c"gagn theme")))?;
 
             if module == self.false_value {
                 return Err(GuileError::Evaluation(
-                    "could not resolve the (bibelot theme) module".to_owned(),
+                    "could not resolve the (gagn theme) module".to_owned(),
                 ));
             }
 
@@ -299,7 +298,7 @@ impl Guile {
         }
 
         let alist = self.catch(|| {
-            let procedure = sys::public_ref(c"bibelot theme", c"widget-theme");
+            let procedure = sys::public_ref(c"gagn theme", c"widget-theme");
 
             Ok(sys::call_0(procedure))
         })?;

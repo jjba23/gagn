@@ -1,16 +1,16 @@
-// bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+// gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 //
 // SPDX-License-Identifier: MIT
 // Copyright © Josep Bigorra <jjbigorra@gmail.com>
 
-//! The `bibelot` program: the desktop cards as their own process.
+//! The `gagn` program: the desktop cards as their own process.
 //!
 //! Nothing starts this program with a socket any more.  It reads its own Scheme
-//! settings (`$XDG_CONFIG_HOME/bibelot/settings.scm` by default), watches that
+//! settings (`$XDG_CONFIG_HOME/gagn/settings.scm` by default), watches that
 //! file, and so a save redraws the cards with nothing having to tell it:
 //!
 //! ```text
-//! bibelot --config ~/.config/bibelot/settings.scm
+//! gagn --config ~/.config/gagn/settings.scm
 //! ```
 //!
 //! A snapshot is still readable -- `--settings PATH` wins while that file
@@ -18,16 +18,16 @@
 //! -- and `--print-cards` prints the decode without a display.
 //!
 //! The three things a shell used to say are local now.  A `SIGUSR1` flips the
-//! cards, and `--toggle`, `--show` and `--hide` ask the bibelot that is already
+//! cards, and `--toggle`, `--show` and `--hide` ask the gagn that is already
 //! running to do the same over its own control socket
-//! (`$XDG_RUNTIME_DIR/bibelot/control.sock`, see [`bibelot::control`]);
+//! (`$XDG_RUNTIME_DIR/gagn/control.sock`, see [`gagn::control`]);
 //! `SIGTERM` and `SIGINT` end the program, which exits 0.  None of them rewrites
 //! the settings file: visibility is runtime state, and the file belongs to the
 //! user.
 //!
 //! Two things are deliberately the program's own.  The state file that
 //! remembers where a card was dragged belongs to the card engine, and the
-//! `(bibelot theme)` and `(bibelot config)` modules are read here rather than
+//! `(gagn theme)` and `(gagn config)` modules are read here rather than
 //! by a host, because the cards and their rhythm are nobody else's business.
 
 use std::cell::{Cell, RefCell};
@@ -42,38 +42,38 @@ use gtk::gio::prelude::ApplicationExtManual;
 use gtk::glib;
 use gtk::prelude::*;
 
-use bibelot::control::{self, Verb};
-use bibelot::document::{self, Snapshot};
-use bibelot::guile::Guile;
-use bibelot::settings;
-use bibelot::skin::Skin;
-use bibelot::widgets::SchemeValue;
-use bibelot::{Widgets, theme};
+use gagn::control::{self, Verb};
+use gagn::document::{self, Snapshot};
+use gagn::guile::Guile;
+use gagn::settings;
+use gagn::skin::Skin;
+use gagn::widgets::SchemeValue;
+use gagn::{Widgets, theme};
 
 /// The application id.  The cards are not an exported service -- a session
 /// starts them with its own settings file and ends them with a signal -- but a
 /// GTK application needs an id, and one that names this project is the honest
 /// one.
-const APPLICATION_ID: &str = "org.jointhefreeworld.bibelot";
+const APPLICATION_ID: &str = "org.jointhefreeworld.gagn";
 
 /// The signals this program answers: a flip, and a goodbye.
 const SIGNALS: [libc::c_int; 3] = [libc::SIGUSR1, libc::SIGTERM, libc::SIGINT];
 
 const USAGE: &str = "\
-Usage: bibelot [OPTIONS]
+Usage: gagn [OPTIONS]
 
 Floating desktop widget cards.  The cards are drawn from this program's own
 Scheme settings, and a save of that file redraws them:
 
   --config FILE     this program's own Scheme settings
-                    (default: $XDG_CONFIG_HOME/bibelot/settings.scm)
+                    (default: $XDG_CONFIG_HOME/gagn/settings.scm)
   --settings FILE   read a snapshot instead, when one exists
-                    (default: $XDG_RUNTIME_DIR/bibelot/widgets.json)
+                    (default: $XDG_RUNTIME_DIR/gagn/widgets.json)
   --print-cards     print the decoded cards and skin and exit, without a
                     display
-  --toggle          flip the cards of the bibelot that is running and exit
-  --show            show the cards of the running bibelot and exit
-  --hide            hide the cards of the running bibelot and exit
+  --toggle          flip the cards of the running gagn and exit
+  --show            show the cards of the running gagn and exit
+  --hide            hide the cards of the running gagn and exit
   --version, -V     print the version and exit
   --help, -h        print this message and exit
 
@@ -81,11 +81,11 @@ The cards come from --settings when that file exists, from --config when it does
 not, and from a desktop with no cards and the built-in skin when neither does.
 
 --toggle, --show and --hide find the running program through
-$XDG_RUNTIME_DIR/bibelot/control.sock and never touch the settings file; when no
-bibelot is running they say so and exit non-zero.  A running program also flips
+$XDG_RUNTIME_DIR/gagn/control.sock and never touch the settings file; when no
+gagn is running they say so and exit non-zero.  A running program also flips
 its cards on SIGUSR1 and exits cleanly on SIGTERM or SIGINT.
 
-The Scheme modules are found with $BIBELOT_SCHEME_DIR, beside the installed
+The Scheme modules are found with $GAGN_SCHEME_DIR, beside the installed
 binary, in the checkout of a debug build, and in /usr/share/guile/site/3.0.
 ";
 
@@ -93,7 +93,7 @@ fn main() -> ExitCode {
     let invocation = match parse_arguments(std::env::args().skip(1)) {
         Ok(invocation) => invocation,
         Err(error) => {
-            eprintln!("bibelot: {error}");
+            eprintln!("gagn: {error}");
             eprint!("{USAGE}");
 
             return ExitCode::from(2);
@@ -102,7 +102,7 @@ fn main() -> ExitCode {
 
     match invocation {
         Invocation::Version => {
-            println!("bibelot {}", bibelot::VERSION);
+            println!("gagn {}", gagn::VERSION);
 
             ExitCode::SUCCESS
         }
@@ -124,12 +124,12 @@ fn ask_running(verb: Verb) -> ExitCode {
         Ok(answer) => {
             let state = answer.strip_prefix("ok ").unwrap_or(&answer);
 
-            println!("bibelot: cards {state}");
+            println!("gagn: cards {state}");
 
             ExitCode::SUCCESS
         }
         Err(message) => {
-            eprintln!("bibelot: {message}");
+            eprintln!("gagn: {message}");
 
             ExitCode::FAILURE
         }
@@ -143,7 +143,7 @@ fn run(options: Options) -> ExitCode {
         return match print_cards(&options, guile.as_ref()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(message) => {
-                eprintln!("bibelot: {message}");
+                eprintln!("gagn: {message}");
 
                 ExitCode::FAILURE
             }
@@ -156,7 +156,7 @@ fn run(options: Options) -> ExitCode {
     // thread inherits the block and the waiter below is the only one that ever
     // sees them.
     if let Err(message) = block_signals() {
-        eprintln!("bibelot: {message}; a signal ends the cards the way it always did");
+        eprintln!("gagn: {message}; a signal ends the cards the way it always did");
     } else {
         wait_for_signals();
     }
@@ -165,7 +165,7 @@ fn run(options: Options) -> ExitCode {
 
     let application = gtk::Application::builder()
         .application_id(APPLICATION_ID)
-        // Two bibelots are two sets of cards, not one program with two faces.
+        // Two gagns are two sets of cards, not one program with two faces.
         // A verb reaches the first one through its control socket, so the second
         // has to run on its own to say that the socket is taken -- and a desktop
         // with two monitors and two settings files is allowed.
@@ -199,7 +199,7 @@ fn run(options: Options) -> ExitCode {
 
     // GTK is given a name and nothing else: handed the real argv it would try
     // to read `--config` as one of its own options and fail.
-    let status = application.run_with_args(&["bibelot"]);
+    let status = application.run_with_args(&["gagn"]);
 
     // A card's window holds the application, which holds the callback that
     // holds the cards, so the objects outlive `run` and their own `Drop` never
@@ -216,7 +216,7 @@ fn run(options: Options) -> ExitCode {
 ///
 /// Guile is global and thread-affine, so there is exactly one runtime in a
 /// process and it starts before the first card is built.  The same handle
-/// serves `(bibelot config)` and `(bibelot theme)`: a second runtime would be a
+/// serves `(gagn config)` and `(gagn theme)`: a second runtime would be a
 /// Guile-level error, and a configuration read through a different one would
 /// see different module state.
 fn start_guile() -> Option<Guile> {
@@ -224,7 +224,7 @@ fn start_guile() -> Option<Guile> {
         Ok(guile) => Some(guile),
         Err(error) => {
             eprintln!(
-                "bibelot: the Scheme modules are unavailable ({error}); \
+                "gagn: the Scheme modules are unavailable ({error}); \
                  a snapshot still draws, and the cards use the built-in theme"
             );
 
@@ -263,7 +263,7 @@ fn source_document(options: &Options, guile: Option<&Guile>) -> Result<Snapshot,
 fn print_cards(options: &Options, guile: Option<&Guile>) -> Result<(), String> {
     let snapshot = source_document(options, guile)?;
 
-    println!("bibelot {} · {}", bibelot::VERSION, snapshot.config);
+    println!("gagn {} · {}", gagn::VERSION, snapshot.config);
     println!("{}", skin_line(&snapshot.skin));
     println!("{} card(s)", snapshot.cards.len());
 
@@ -343,7 +343,7 @@ struct Surface {
     /// same sources a start would.
     options: Options,
     /// The per-user socket `--toggle`, `--show` and `--hide` reach this program
-    /// on.  `None` when another bibelot already owns it, which is no reason to
+    /// on.  `None` when another gagn already owns it, which is no reason to
     /// stop drawing these cards.
     control: RefCell<Option<control::Server>>,
     /// The path [`Surface::control`] bound, shared with the program so it can be
@@ -412,7 +412,7 @@ impl Surface {
                 Ok(monitor) => monitor,
                 Err(error) => {
                     eprintln!(
-                        "bibelot: cannot watch {}: {error}; a save needs a restart",
+                        "gagn: cannot watch {}: {error}; a save needs a restart",
                         config.display()
                     );
 
@@ -430,14 +430,14 @@ impl Surface {
     }
 
     /// Open the per-user control socket and answer every verb on the main loop,
-    /// where the cards live.  A second bibelot finds the first one's socket and
+    /// where the cards live.  A second gagn finds the first one's socket and
     /// says so; it keeps drawing its own cards either way.
     fn listen(surface: &Rc<RefCell<Self>>) {
         let context = glib::MainContext::default();
         let server = control::Server::bind(move |request| {
             context.invoke(move || {
                 let Some(surface) = current() else {
-                    request.answer("error bibelot is going away");
+                    request.answer("error gagn is going away");
 
                     return;
                 };
@@ -448,14 +448,14 @@ impl Surface {
 
         match server {
             Ok(server) => {
-                eprintln!("bibelot: control socket at {}", server.path().display());
+                eprintln!("gagn: control socket at {}", server.path().display());
 
                 let state = surface.borrow();
 
                 *state.socket.borrow_mut() = Some(server.path().to_owned());
                 *state.control.borrow_mut() = Some(server);
             }
-            Err(message) => eprintln!("bibelot: {message}"),
+            Err(message) => eprintln!("gagn: {message}"),
         }
     }
 
@@ -475,7 +475,7 @@ impl Surface {
 
         let state = if visible { "shown" } else { "hidden" };
 
-        eprintln!("bibelot: the cards are {state}");
+        eprintln!("gagn: the cards are {state}");
 
         state
     }
@@ -496,7 +496,7 @@ impl Surface {
         let snapshot = match source_document(&self.options, self.guile.as_ref()) {
             Ok(snapshot) => snapshot,
             Err(message) => {
-                eprintln!("bibelot: {message}");
+                eprintln!("gagn: {message}");
 
                 return;
             }
@@ -541,7 +541,7 @@ impl Surface {
         };
 
         eprintln!(
-            "bibelot: generation {} ({source}) from {}: {} card(s)",
+            "gagn: generation {} ({source}) from {}: {} card(s)",
             snapshot.generation,
             snapshot.config,
             self.widgets.count()
@@ -605,7 +605,7 @@ fn block_signals() -> Result<(), String> {
 /// nothing here has to be async-signal-safe.
 fn wait_for_signals() {
     let spawned = std::thread::Builder::new()
-        .name("bibelot-signals".to_owned())
+        .name("gagn-signals".to_owned())
         .spawn(|| {
             let set = signal_set();
 
@@ -628,7 +628,7 @@ fn wait_for_signals() {
         let set = signal_set();
 
         eprintln!(
-            "bibelot: the signal thread could not start ({error}); \
+            "gagn: the signal thread could not start ({error}); \
              SIGTERM ends the cards the way it always did"
         );
 
@@ -649,7 +649,7 @@ fn deliver(signal: libc::c_int) {
     if signal == libc::SIGUSR1 {
         surface.borrow_mut().toggle_visibility();
     } else {
-        eprintln!("bibelot: signal {signal}: the cards are going away");
+        eprintln!("gagn: signal {signal}: the cards are going away");
 
         surface.borrow().application.quit();
     }
@@ -746,11 +746,11 @@ mod tests {
 
     #[test]
     fn a_session_reads_its_own_settings_file() {
-        let run = options(&["--config", "/home/joe/.config/bibelot/settings.scm"]);
+        let run = options(&["--config", "/home/joe/.config/gagn/settings.scm"]);
 
         assert_eq!(
             run.config,
-            PathBuf::from("/home/joe/.config/bibelot/settings.scm")
+            PathBuf::from("/home/joe/.config/gagn/settings.scm")
         );
         // The snapshot keeps its default, which simply is not a file.
         assert_eq!(run.settings.file_name(), Some("widgets.json".as_ref()));
@@ -766,23 +766,23 @@ mod tests {
     fn the_snapshot_and_the_settings_file_are_read_in_either_order_or_with_an_equals() {
         let run = options(&[
             "--settings",
-            "/run/user/1000/bibelot/widgets.json",
+            "/run/user/1000/gagn/widgets.json",
             "--config",
-            "/home/joe/.config/bibelot/settings.scm",
+            "/home/joe/.config/gagn/settings.scm",
         ]);
 
         assert_eq!(
             run.settings,
-            PathBuf::from("/run/user/1000/bibelot/widgets.json")
+            PathBuf::from("/run/user/1000/gagn/widgets.json")
         );
         assert_eq!(
             run.config,
-            PathBuf::from("/home/joe/.config/bibelot/settings.scm")
+            PathBuf::from("/home/joe/.config/gagn/settings.scm")
         );
 
         let inline = options(&[
-            "--config=/home/joe/.config/bibelot/settings.scm",
-            "--settings=/run/user/1000/bibelot/widgets.json",
+            "--config=/home/joe/.config/gagn/settings.scm",
+            "--settings=/run/user/1000/gagn/widgets.json",
         ]);
 
         assert_eq!(inline, run);

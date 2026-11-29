@@ -1,11 +1,11 @@
-// bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+// gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 //
 // SPDX-License-Identifier: MIT
 // Copyright © Josep Bigorra <jjbigorra@gmail.com>
 
 use std::collections::BTreeMap;
 
-use bibelot::widgets::{self, Area, ModuleSpec, Reminders, SchemeValue, WidgetConfig, WidgetKind};
+use gagn::widgets::{self, Area, ModuleSpec, Reminders, SchemeValue, WidgetConfig, WidgetKind};
 
 fn spec(kind: &str, options: &[(&str, SchemeValue)]) -> ModuleSpec {
     ModuleSpec {
@@ -608,7 +608,7 @@ fn a_restored_position_is_an_offset_from_the_anchor() {
 
 #[test]
 fn a_card_wears_only_the_material_it_names() {
-    use bibelot::skin::Skin;
+    use gagn::skin::Skin;
 
     let plain = config("weather", &[]);
 
@@ -750,7 +750,7 @@ fn a_visualizer_frame_parses_cava_and_holds_its_peaks() {
 
 #[test]
 fn a_player_reading_becomes_the_cards_words() {
-    use bibelot::mpris::{Playback, Reading, Track};
+    use gagn::mpris::{Playback, Reading, Track};
 
     let reading = Reading {
         player: Some("spotify".to_owned()),

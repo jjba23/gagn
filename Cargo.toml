@@ -1,10 +1,10 @@
-# bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+# gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 #
 # SPDX-License-Identifier: MIT
 
 [package]
-name = "bibelot"
-version = "0.4.0"
+name = "gagn"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
@@ -12,13 +12,13 @@ description = "Floating desktop widget cards in Rust and GNU Guile Scheme"
 publish = false
 
 [lib]
-name = "bibelot"
+name = "gagn"
 path = "src/lib.rs"
 
 # The shell starts the cards as a program now, so the crate builds one as well
 # as the library a host may still link.
 [[bin]]
-name = "bibelot"
+name = "gagn"
 path = "src/main.rs"
 
 [dependencies]

@@ -1,10 +1,10 @@
-// bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+// gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 //
 // SPDX-License-Identifier: MIT
 
 //! Floating desktop widget cards.
 //!
-//! `bibelot` owns the widget catalogue, the readings behind each kind, the
+//! `gagn` owns the widget catalogue, the readings behind each kind, the
 //! placement and state file, and the GTK4 surfaces that draw the cards.
 //!
 //! It is also a program of its own, and since 0.4.0 there is no shell.  The
@@ -16,18 +16,18 @@
 //! application, a [`Skin`] and a [`Theme`], and calls [`Widgets::build`].
 //!
 //! What a shell used to send over its bus is local now.  [`control`] is the
-//! per-user socket `bibelot --toggle`, `--show` and `--hide` talk to, one line
+//! per-user socket `gagn --toggle`, `--show` and `--hide` talk to, one line
 //! each way; a `SIGUSR1` flips the cards and `SIGTERM`/`SIGINT` end the program.
 //! There is no bus client and nothing reconnects to anything.
 //!
-//! The card's look is configurable from Scheme: `(bibelot theme)` returns the
-//! small set of structural values, and `bibelot::Theme` is the Rust side of the
+//! The card's look is configurable from Scheme: `(gagn theme)` returns the
+//! small set of structural values, and `gagn::Theme` is the Rust side of the
 //! same contract.  The card rhythm and the extra stylesheet are the cards'
 //! business, so [`document::theme`] reads it through the process's one Guile
 //! runtime.
 //!
 //! The cards themselves are configurable from Scheme too.  [`settings`] reads
-//! the user's own `settings.scm` through that same runtime, `(bibelot config)`
+//! the user's own `settings.scm` through that same runtime, `(gagn config)`
 //! builds the alists, and the result is the same [`document::Snapshot`] a
 //! snapshot file decodes into.
 

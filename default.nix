@@ -1,4 +1,4 @@
-# bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+# gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 #
 # SPDX-License-Identifier: MIT
 
@@ -13,8 +13,8 @@
 }:
 
 rustPlatform.buildRustPackage (finalAttrs: {
-  pname = "bibelot";
-  version = "0.4.0";
+  pname = "gagn";
+  version = "0.5.0";
 
   src = lib.cleanSourceWith {
     src = ./.;
@@ -41,7 +41,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
   doCheck = true;
 
   # The card tests do not map a window, so they need no compositor; Guile is a
-  # link dependency, and the (bibelot config) and (bibelot theme) tests read the
+  # link dependency, and the (gagn config) and (gagn theme) tests read the
   # modules from this checkout.
   checkPhase = ''
     runHook preCheck
@@ -57,20 +57,21 @@ rustPlatform.buildRustPackage (finalAttrs: {
   installPhase = ''
     runHook preInstall
 
-    install -Dm755 target/release/bibelot $out/bin/bibelot
+    install -Dm755 target/release/gagn $out/bin/gagn
     install -d $out/share/guile/site/3.0
-    cp -R scheme/bibelot $out/share/guile/site/3.0/bibelot
-    install -Dm644 README.org $out/share/doc/bibelot/README.org
-    install -Dm644 NEWS.org $out/share/doc/bibelot/NEWS.org
-    install -Dm644 docs/widgets.org $out/share/doc/bibelot/widgets.org
-    install -Dm644 LICENSE $out/share/licenses/bibelot/LICENSE
+    cp -R scheme/gagn $out/share/guile/site/3.0/gagn
+    install -Dm644 README.org $out/share/doc/gagn/README.org
+    install -Dm644 NEWS.org $out/share/doc/gagn/NEWS.org
+    install -Dm644 docs/gagn-banner.svg $out/share/doc/gagn/docs/gagn-banner.svg
+    install -Dm644 docs/widgets.org $out/share/doc/gagn/widgets.org
+    install -Dm644 LICENSE $out/share/licenses/gagn/LICENSE
 
     runHook postInstall
   '';
 
   meta = with lib; {
     description = "Floating desktop widget cards, a program in Rust, GTK4 and Guile Scheme";
-    homepage = "https://github.com/jjba23/bibelot";
+    homepage = "https://github.com/jjba23/gagn";
     license = licenses.mit;
     platforms = platforms.linux;
   };

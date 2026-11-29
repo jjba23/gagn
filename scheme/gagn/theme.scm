@@ -1,4 +1,4 @@
-;; bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+;; gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 ;;
 ;; SPDX-License-Identifier: MIT
 
@@ -13,7 +13,7 @@
 ;;
 ;; The palette and material are the host shell's skin, so a theme here only
 ;; has to describe the card's own rhythm.  A user file at
-;; $XDG_CONFIG_HOME/bibelot/theme.scm (normally ~/.config/bibelot/theme.scm)
+;; $XDG_CONFIG_HOME/gagn/theme.scm (normally ~/.config/gagn/theme.scm)
 ;; is evaluated inside this module, so it can call `configure-widgets!' without
 ;; importing anything:
 ;;
@@ -26,7 +26,7 @@
 
 ;;; Code:
 
-(define-module (bibelot theme)
+(define-module (gagn theme)
   ;; The user's file is evaluated into this module with `load'.
   #:declarative? #f
   #:export (configure-widgets!

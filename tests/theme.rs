@@ -1,4 +1,4 @@
-// bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+// gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 //
 // SPDX-License-Identifier: MIT
 
@@ -10,8 +10,8 @@
 
 use std::path::PathBuf;
 
-use bibelot::guile::Guile;
-use bibelot::theme::Theme;
+use gagn::guile::Guile;
+use gagn::theme::Theme;
 
 fn scheme_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scheme")
@@ -23,7 +23,7 @@ fn defaults_match_the_scheme_module(guile: &Guile) {
     assert_eq!(
         theme,
         Theme::default(),
-        "scheme/bibelot/theme.scm and Theme::default must agree"
+        "scheme/gagn/theme.scm and Theme::default must agree"
     );
     assert!(theme.extra_css.is_empty());
 }

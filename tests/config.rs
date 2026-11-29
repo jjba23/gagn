@@ -1,4 +1,4 @@
-// bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+// gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 //
 // SPDX-License-Identifier: MIT
 // Copyright © Josep Bigorra <jjbigorra@gmail.com>
@@ -13,11 +13,11 @@
 
 use std::path::{Path, PathBuf};
 
-use bibelot::document::Snapshot;
-use bibelot::guile::Guile;
-use bibelot::settings;
-use bibelot::skin::Skin;
-use bibelot::widgets::{Anchor, DEFAULT_X, DEFAULT_Y, SchemeValue, SizeFamily, WidgetKind};
+use gagn::document::Snapshot;
+use gagn::guile::Guile;
+use gagn::settings;
+use gagn::skin::Skin;
+use gagn::widgets::{Anchor, DEFAULT_X, DEFAULT_Y, SchemeValue, SizeFamily, WidgetKind};
 
 /// Write a settings file and return its path.
 fn write(directory: &Path, name: &str, body: &str) -> PathBuf {
@@ -48,9 +48,9 @@ fn a_full_configuration_is_the_cards_and_the_skin(guile: &Guile, directory: &Pat
         directory,
         "full.scm",
         r##"
-(use-modules (bibelot config))
+(use-modules (gagn config))
 
-(bibelot!
+(gagn!
  #:skin (skin #:background "#181b22"
               #:radius 12
               #:accent "#7aa2f7"
@@ -69,7 +69,7 @@ fn a_full_configuration_is_the_cards_and_the_skin(guile: &Guile, directory: &Pat
                 #:units "metric"
                 #:header? #f
                 #:cities (list "Berlin" "Lisbon")
-                #:actions '((Reload . "bibelot --reload")))
+                #:actions '((Reload . "gagn --reload")))
        (clock)
        (custom #:exec "date" #:interval 10 #:size 'large)))
 "##,
@@ -79,7 +79,7 @@ fn a_full_configuration_is_the_cards_and_the_skin(guile: &Guile, directory: &Pat
     // A configuration this program evaluated is its own source: no shell
     // generation to speak of, and the writer is this program.
     assert_eq!(snapshot.generation, 0);
-    assert_eq!(snapshot.whelk, format!("bibelot {}", bibelot::VERSION));
+    assert_eq!(snapshot.whelk, format!("gagn {}", gagn::VERSION));
     assert_eq!(snapshot.config, path.display().to_string());
     assert_eq!(snapshot.cards.len(), 3);
 
@@ -118,7 +118,7 @@ fn a_full_configuration_is_the_cards_and_the_skin(guile: &Guile, directory: &Pat
         option(&snapshot, 0, "actions"),
         &SchemeValue::Alist(vec![(
             "Reload".to_owned(),
-            SchemeValue::Text("bibelot --reload".to_owned()),
+            SchemeValue::Text("gagn --reload".to_owned()),
         )])
     );
 
@@ -176,7 +176,7 @@ fn a_configuration_that_names_nothing_is_the_built_in_desktop(guile: &Guile, dir
     let empty = write(
         directory,
         "empty.scm",
-        "(use-modules (bibelot config)) (bibelot!)",
+        "(use-modules (gagn config)) (gagn!)",
     );
     let snapshot = settings::read(guile, &empty).expect("an empty configuration is read");
 
@@ -189,7 +189,7 @@ fn a_configuration_that_names_nothing_is_the_built_in_desktop(guile: &Guile, dir
     let bare = write(
         directory,
         "bare.scm",
-        "(use-modules (bibelot config)) (bibelot! #:skin (skin))",
+        "(use-modules (gagn config)) (gagn! #:skin (skin))",
     );
 
     assert_eq!(
@@ -199,7 +199,7 @@ fn a_configuration_that_names_nothing_is_the_built_in_desktop(guile: &Guile, dir
         Skin::default()
     );
 
-    let silent = write(directory, "silent.scm", "(use-modules (bibelot config))");
+    let silent = write(directory, "silent.scm", "(use-modules (gagn config))");
 
     let silent = settings::read(guile, &silent).expect("a file with no record is read");
 
@@ -211,8 +211,8 @@ fn a_configuration_that_names_nothing_is_the_built_in_desktop(guile: &Guile, dir
     let first = write(
         directory,
         "first.scm",
-        "(use-modules (bibelot config))
-         (bibelot! #:skin (skin #:radius 20) #:widgets (list (clock)))",
+        "(use-modules (gagn config))
+         (gagn! #:skin (skin #:radius 20) #:widgets (list (clock)))",
     );
 
     assert_eq!(
@@ -235,7 +235,7 @@ fn a_file_that_raises_is_refused(guile: &Guile, directory: &Path) {
     let broken = write(
         directory,
         "broken.scm",
-        "(use-modules (bibelot config)) (bibelot! #:widgets (list (clock",
+        "(use-modules (gagn config)) (gagn! #:widgets (list (clock",
     );
     let error = settings::read(guile, &broken).expect_err("a broken file is refused");
 
@@ -246,7 +246,7 @@ fn a_file_that_raises_is_refused(guile: &Guile, directory: &Path) {
     let ok = write(
         directory,
         "ok.scm",
-        "(use-modules (bibelot config)) (bibelot! #:widgets (list (clock)))",
+        "(use-modules (gagn config)) (gagn! #:widgets (list (clock)))",
     );
 
     assert_eq!(
@@ -269,8 +269,8 @@ fn a_key_the_language_does_not_know_is_ignored(guile: &Guile, directory: &Path) 
         directory,
         "extended.scm",
         r#"
-(use-modules (bibelot config))
-(bibelot! #:future-key 1
+(use-modules (gagn config))
+(gagn! #:future-key 1
           #:skin (skin #:radius 9 #:vibrancy 0.5)
           #:widgets (list (clock #:format "%H:%M" #:future-option 2)))
 "#,
@@ -300,8 +300,8 @@ fn every_kind_has_a_constructor(guile: &Guile, directory: &Path) {
         directory,
         "kinds.scm",
         r#"
-(use-modules (bibelot config))
-(bibelot! #:widgets (list (clock) (calendar) (weather) (battery) (notes)
+(use-modules (gagn config))
+(gagn! #:widgets (list (clock) (calendar) (weather) (battery) (notes)
                           (reminders) (world-clock) (stocks) (now-playing)
                           (visualizer) (media) (photos) (files) (news)
                           (system) (custom)))
@@ -352,5 +352,5 @@ fn main() {
     a_key_the_language_does_not_know_is_ignored(&guile, directory.path());
     every_kind_has_a_constructor(&guile, directory.path());
 
-    println!("bibelot config: ok");
+    println!("gagn config: ok");
 }

@@ -3,11 +3,88 @@
 #+email: jjbigorra@gmail.com
 #+options: toc:nil
 
-All notable changes to bibelot. Changes are listed per release (tag), and within each release under what was added, changed, fixed or verified.
+All notable changes to gagn, the project formerly known as bibelot. Changes are listed per release (tag), and within each release under what was added, changed, fixed or verified.
 
 This project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
 *[Unreleased]
+
+** v0.5.0 (2026-11-29)
+
+*** Renamed to gagn
+
+Gagn is the Old Norse word for gain, benefit and use: the useful things you
+keep close.  The program, its modules and everything it writes under =$XDG_*=
+now carry that name; the entries below the rename stay as they were written, so
+the history still says what happened when.  The GitHub repository was renamed
+with it, from =jjba23/bibelot= to =jjba23/gagn=.
+
+*** Changed
+
+- *The program is called =gagn=.*  The crate, the library, the binary, the
+  package recipes (=guix.scm=, =default.nix=, =manifest.scm=,
+  =scripts/install.sh=, =scripts/release.sh=) and the GTK application id
+  (=org.jointhefreeworld.gagn=) all say =gagn=.
+- *The Scheme modules moved with it.*  =(bibelot config)= is now
+  =(gagn config)= and =(bibelot theme)= is =(gagn theme)=, installed under
+  =share/guile/site/3.0/gagn/= or read from =scheme/gagn/= in a checkout.
+- *The settings language's own names follow.*  =bibelot!= is =gagn!=,
+  =bibelot-snapshot->alist= is =gagn-snapshot->alist= and =reset-bibelot!= is
+  =reset-gagn!=.  The card constructors, =skin=, =frost= and =card= are
+  unchanged.
+- *The environment variables and paths are renamed.*  =BIBELOT_SCHEME_DIR= is
+  =GAGN_SCHEME_DIR=, =BIBELOT_THEME= is =GAGN_THEME= and
+  =BIBELOT_RELEASE_NOTES= is =GAGN_RELEASE_NOTES=; the settings file is
+  =$XDG_CONFIG_HOME/gagn/settings.scm=, the theme is
+  =$XDG_CONFIG_HOME/gagn/theme.scm=, and the control socket and the default
+  snapshot live under =$XDG_RUNTIME_DIR/gagn/=.
+- The card's own doc comments, the crate headers and the error messages the
+  program prints say =gagn=; =gagn --print-cards= prints its version line and
+  the skin it decoded in the new name.
+
+*** Added
+
+- *A banner.*  =docs/gagn-banner.svg= is the artwork at the top of the README,
+  and =scripts/install.sh=, =default.nix= and =guix.scm= stage it beside the
+  documentation they already install.
+- *A README worth arriving at.*  =README.org= was rewritten around the new
+  name: what the program is in the first five seconds, the sixteen kinds, a
+  quick start that ends in a working desktop, the settings language and the
+  theme key by key, the refresh cadence of every kind, the compositor rules
+  for the frosted finish, what a snapshot still means, migration from
+  =bibelot=, and how to contribute.
+
+*** Unchanged, on purpose
+
+- *The layer-shell namespace is still =whelk-widget=,* and so are the
+  =whelk-widget-*= CSS class names: a compositor rule that blurs the cards and
+  a stylesheet written before the split keep selecting them.
+- *The state file still lives in =$XDG_STATE_HOME/whelk/=* and is still keyed by
+  the settings file's stem, so a card dragged before the rename keeps its place.
+- *Snapshots are still =widgets.json= version 1* with a =whelk= field naming
+  the program that wrote it, so a desktop written before the split still
+  decodes.  A snapshot written by this program says =gagn <version>= there.
+
+*** Migrating
+
+#+begin_src sh
+mv ~/.config/bibelot ~/.config/gagn
+# in settings.scm: (use-modules (gagn config)) and (gagn! ...)
+#+end_src
+
+A settings file that still imports =(bibelot config)= is reported on stderr and
+the cards already on screen stay: nothing about a stale file ends the program.
+
+*** Verified
+
+- =cargo fmt --all --check=, =cargo clippy --all-targets --locked -- -D
+  warnings= and =cargo test --locked= are clean: 25 unit tests in the library,
+  7 in the program, and the four integration binaries as before (45, 17, 11,
+  and the two that run without a libtest harness).
+- =scripts/install.sh --prefix=/usr --destdir=…= stages the program, both
+  Scheme modules, the banner and the documentation under the new names.
+- =gagn --print-cards= against a temporary settings file, and the same file
+  through the debug build before anything was installed.
 
 ** v0.4.0 (2026-11-29)
 

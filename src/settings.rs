@@ -1,4 +1,4 @@
-// bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+// gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 //
 // SPDX-License-Identifier: MIT
 // Copyright © Josep Bigorra <jjbigorra@gmail.com>
@@ -8,8 +8,8 @@
 //! A card program started by a shell can be handed a snapshot
 //! ([`crate::document`]); a card program started by the session reads its own
 //! Scheme.  This module is that second path, and it needs no other program:
-//! libguile evaluates `$XDG_CONFIG_HOME/bibelot/settings.scm` (or `--config
-//! PATH`), `(bibelot config)` builds the alists, and
+//! libguile evaluates `$XDG_CONFIG_HOME/gagn/settings.scm` (or `--config
+//! PATH`), `(gagn config)` builds the alists, and
 //! [`document::from_parts`] turns them into the snapshot shape the rest of the
 //! program already knows.
 //!
@@ -21,7 +21,7 @@
 //! The runtime is not started here.  Guile is global and thread-affine, so one
 //! handle serves the whole process: the caller starts it on the main thread
 //! (see [`crate::theme::scheme_paths`] for where the modules are found) and
-//! lends it to both `(bibelot config)` and `(bibelot theme)`.
+//! lends it to both `(gagn config)` and `(gagn theme)`.
 
 use std::path::{Path, PathBuf};
 
@@ -32,7 +32,7 @@ use crate::widgets::WidgetConfig;
 
 /// The settings file a card program reads when no path is given.
 pub fn default_config_path() -> PathBuf {
-    config_directory().join("bibelot/settings.scm")
+    config_directory().join("gagn/settings.scm")
 }
 
 /// `$XDG_CONFIG_HOME`, or `~/.config` when it is unset.
@@ -48,12 +48,12 @@ pub fn config_directory() -> PathBuf {
     PathBuf::from(".")
 }
 
-/// The directories `(bibelot config)` and `(bibelot theme)` may live in, most
+/// The directories `(gagn config)` and `(gagn theme)` may live in, most
 /// specific first.
 ///
 /// Only paths the user or the installer chose: a packaged card program must not
 /// load whatever happens to sit beside the caller, and the working directory is
-/// never one of them.  `BIBELOT_SCHEME_DIR` names a staged or development tree,
+/// never one of them.  `GAGN_SCHEME_DIR` names a staged or development tree,
 /// the executable's own prefix is where an install puts the modules, a debug
 /// build also finds the checkout, and the system path is the last resort.  The
 /// one implementation is [`crate::theme::scheme_paths`], so both modules are
@@ -79,7 +79,7 @@ pub fn read(guile: &Guile, config: &Path) -> Result<Snapshot, String> {
     Ok(snapshot(&entries, config))
 }
 
-/// The snapshot a decoded `(bibelot-snapshot->alist)` describes.
+/// The snapshot a decoded `(gagn-snapshot->alist)` describes.
 ///
 /// A row that is not an alist, or one with no kind, is not a card: the reader
 /// leaves it out rather than drawing an empty one, which is the same rule the
@@ -154,7 +154,7 @@ mod tests {
     fn the_default_config_path_is_under_the_config_directory() {
         let path = default_config_path();
 
-        assert!(path.ends_with("bibelot/settings.scm"), "{}", path.display());
+        assert!(path.ends_with("gagn/settings.scm"), "{}", path.display());
     }
 
     #[test]

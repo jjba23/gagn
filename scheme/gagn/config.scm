@@ -1,4 +1,4 @@
-;; bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+;; gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 ;;
 ;; SPDX-License-Identifier: MIT
 ;; Copyright © Josep Bigorra <jjbigorra@gmail.com>
@@ -11,9 +11,9 @@
 ;; evaluate one for it.  A settings file is Scheme that imports this module and
 ;; says what the cards are:
 ;;
-;;   (use-modules (bibelot config))
+;;   (use-modules (gagn config))
 ;;
-;;   (bibelot!
+;;   (gagn!
 ;;    #:skin (skin #:background "#181b22" #:radius 12)
 ;;    #:widgets (list (weather #:x 40 #:y 64 #:width 340 #:height 220
 ;;                             #:monitor "default"
@@ -27,28 +27,28 @@
 ;; A card row has the same shape `shell-widgets->alists' in whelk's
 ;; `(whelk state)' produces, so a snapshot written by a shell and one read here
 ;; decode into the same types.  The placement keys are written with the same
-;; defaults `bibelot::WidgetConfig::from_alist' carries, and a card that names no
+;; defaults `gagn::WidgetConfig::from_alist' carries, and a card that names no
 ;; pixels omits `width' and `height' so that the Rust side gives it its kind's
 ;; standard size -- or the size its family scales to -- from the one table that
 ;; knows them.
 ;;
 ;; The skin is the cards' material, the same `Skin' the shell's first bar used
 ;; to describe: a palette key, the corner radius, the glass.  Its defaults are
-;; the ones `bibelot::Skin::default' has, so `(skin)' and no skin at all draw
+;; the ones `gagn::Skin::default' has, so `(skin)' and no skin at all draw
 ;; the same card.
 
 ;;; Code:
 
-(define-module (bibelot config)
+(define-module (gagn config)
   ;; `system' is the desktop card that reads the machine, and a settings file
   ;; that imports this module shadows Guile's own `system' procedure with it.
   ;; Saying so is what keeps every import of this module quiet; a file that
   ;; wants to run a command can still reach the core binding with
   ;; `((@ (guile) system) "date")'.
   #:replace (system)
-  #:export (bibelot!
-            bibelot-snapshot->alist
-            reset-bibelot!
+  #:export (gagn!
+            gagn-snapshot->alist
+            reset-gagn!
             skin
             frost
             card
@@ -70,7 +70,7 @@
   "Return VALUE, a symbol, string or keyword, as a symbol.
 
 A card's kind, size family and anchor travel as symbols, which is what
-`bibelot::WidgetConfig::from_alist' reads; a word a settings file wrote as a
+`gagn::WidgetConfig::from_alist' reads; a word a settings file wrote as a
 string is the same word."
   (key->symbol value))
 
@@ -118,7 +118,7 @@ string is the same word."
 
 ENABLED turns it on, TINT is the colour laid over the card's own background,
 and OPACITY, WARMTH, GRAIN, HIGHLIGHT and SHADOW are the finish's strengths,
-each between 0 and 1.  The defaults are the ones `bibelot::Frost::default'
+each between 0 and 1.  The defaults are the ones `gagn::Frost::default'
 holds."
   (list (cons 'enabled (if enabled #t #f))
         (cons 'tint tint)
@@ -155,7 +155,7 @@ RADIUS is in pixels, OPACITY, SHINE, REFLECTION and FLARE are between 0 and 1,
 BLUR is pixels of backdrop the compositor is asked for, and FONT and FONT-SIZE
 are CSS font descriptions.  FROST is a `(frost ...)' record.
 
-Every default here is the value `bibelot::Skin::default' holds, so a settings
+Every default here is the value `gagn::Skin::default' holds, so a settings
 file that names one key changes one thing."
   (list (cons 'foreground foreground)
         (cons 'background background)
@@ -189,7 +189,7 @@ file that names one key changes one thing."
 
 KIND is one of 'clock, 'calendar, 'weather, 'battery, 'notes, 'reminders,
 'world-clock, 'stocks, 'now-playing, 'visualizer, 'media, 'photos, 'files,
-'news, 'system or 'custom, or a kind a later bibelot adds.  X and Y are the
+'news, 'system or 'custom, or a kind a later gagn adds.  X and Y are the
 card's distance from ANCHOR's edges on MONITOR (\"default\" or a connector such
 as \"DP-1\").  ANCHOR is where the card is pinned -- 'top-left (the default),
 'top, 'top-right, 'left, 'center, 'right, 'bottom-left, 'bottom or
@@ -256,33 +256,33 @@ the flat keywords."
 ;; The entry point
 ;; ---------------------------------------------------------------------------
 
-;; What this configuration asked for.  `#f' until `bibelot!' is called, so a
+;; What this configuration asked for.  `#f' until `gagn!' is called, so a
 ;; file that says nothing gets the built-in desktop rather than the previous
 ;; file's, which is what a second read in one process would otherwise return.
 (define *skin* #f)
 (define *widgets* #f)
 
-(define* (bibelot! #:key (skin #f) (widgets '()) #:allow-other-keys)
+(define* (gagn! #:key (skin #f) (widgets '()) #:allow-other-keys)
   "Say what this desktop is: its SKIN and its WIDGETS.
 
 WIDGETS is a list of `(clock ...)', `(weather ...)' and their siblings.  SKIN
 is a `(skin ...)' record; left out, the built-in material is used."
   (set! *skin* skin)
   (set! *widgets* (if (list? widgets) widgets '()))
-  (bibelot-snapshot->alist))
+  (gagn-snapshot->alist))
 
-(define (bibelot-snapshot->alist)
+(define (gagn-snapshot->alist)
   "Return the configured desktop as the alist the Rust reader decodes.
 
 This is the one answer the program asks for: a skin and the card rows."
   (list (cons 'skin (or *skin* (skin)))
         (cons 'widgets (or *widgets* '()))))
 
-(define (reset-bibelot!)
-  "Forget every `bibelot!' call and return the built-in desktop.
+(define (reset-gagn!)
+  "Forget every `gagn!' call and return the built-in desktop.
 
 The reader calls this before it evaluates a settings file, so a file that sets
 only some of what a previous one set cannot inherit the rest."
   (set! *skin* #f)
   (set! *widgets* #f)
-  (bibelot-snapshot->alist))
+  (gagn-snapshot->alist))

@@ -1,108 +1,367 @@
-# bibelot
+#+title: gagn
+#+subtitle: useful things, floating on your desktop
+#+author: Josep Bigorra
+#+email: jjbigorra@gmail.com
+#+options: toc:nil num:nil
+#+language: en
 
-Floating desktop widgets, written in **Rust**, **GTK4** and **GNU Guile Scheme**.
+#+attr_html: :width 100%
+[[file:docs/gagn-banner.svg]]
 
-A *bibelot* is a small decorative object: the thing on a desk that is there to
-be looked at and picked up, not to hold the desk together.  These are the cards
-that float over a Wayland desktop -- a clock, the weather, a note -- and the
-machinery that keeps them placed, refreshed and skinned.
+[[https://img.shields.io/badge/license-MIT-blue.svg]]
+[[https://img.shields.io/badge/rust-1.92%2B-orange.svg]]
+[[https://img.shields.io/badge/GTK-4-4a86cf.svg]]
+[[https://img.shields.io/badge/GNU_Guile-3.0-e8b400.svg]]
+[[https://img.shields.io/badge/Wayland-layer--shell-6f42c1.svg]]
+[[https://img.shields.io/badge/Nix-recipe-5277c3.svg]]
+[[https://img.shields.io/badge/Guix-recipe-ffcc00.svg]]
 
-This is the widget engine that used to live inside a shell, and since 0.4.0 the
-cards are a program on their own: they read their own Scheme configuration, draw
-from it, and need no shell, no bus and no snapshot to be drawn.  A snapshot is
-still readable for a desktop written before the split.
+* gagn in five seconds
 
-## What it does
+=gagn= draws floating desktop widget cards on a Wayland desktop: a clock, the
+weather, a note, your batteries, whatever earns its place on the screen.  You
+describe the cards in Scheme, save the file, and the desktop redraws.  There is
+no shell to host them, no daemon to configure and no GUI to click through.
 
-- Sixteen card kinds: Clock, Calendar, Weather, Batteries, Notes, Reminders,
-  World Clock, Stocks, Now Playing, Visualizer, Media, Photos, Files, News,
-  System and Custom.
+#+begin_quote
+*gagn* /ɡaɣn/ — Old Norse for *gain*, *benefit*, *use*; the useful thing you
+keep within reach.
+#+end_quote
+
+| *What* | Layer-shell widget cards: sixteen kinds, drawn by one small program |
+| *Who*  | People on Wayland (niri, Hyprland, Sway, River, …) who would like their desktop to be informative without becoming a cockpit |
+| *Why*  | Because a widget is a thing you look at, not a thing you administer — so its configuration is a file you can read and a save is all it takes |
+| *Cost* | One process, one settings file you already know how to edit, and nothing else to install |
+
+If you have fifteen seconds rather than five, [[*Quick start][jump to the quick start]]:
+a dozen lines of Scheme and you have cards.
+
+* Why "gagn"?
+
+A =bibelot= — the name this project used until it was renamed — is the small
+decorative object on a desk: there to be looked at, not to hold the desk
+together.  It was a good name for pretty cards, and a worse one for what they
+turned out to be.
+
+=gagn= is the Old Norse word for *gain*, *benefit*, *use*: the useful thing.
+That is the standard a card has to meet.  A clock earns its pixels.  A weather
+card earns its pixels.  A card that shows a number you never act on does not,
+and you can delete it with one line.
+
+The name is short, it survives being typed at a shell, and it does not collide
+with anything in the Guile, GTK or Wayland namespaces.  It is also easy to say
+out loud, which the old one was not, for most of the world.
+
+Skål.
+
+* Features
+
+** Sixteen kinds of card
+
+Everything a desktop asks for, and no more:
+
+| Clock        | Calendar     | Weather     | Batteries   |
+| Notes        | Reminders    | World Clock | Stocks      |
+| Now Playing  | Visualizer   | Media       | Photos      |
+| Files        | News         | System      | Custom      |
+
+Each is a real card and not a mock-up: the calendar lays a month out
+Monday-first with ISO week numbers, the visualizer drives one =cava= process,
+Now Playing follows an MPRIS player, System reads =/proc=, Custom runs a
+command and shows what it prints.
+
+** Cards you can actually place
+
 - One bottom-layer surface per card, anchored at its configured or saved
-  position, moved by its grip, snapped to an 8 px grid and clamped into its
+  position.
+- Drag a card by its grip; it snaps to an 8 px grid and stays inside its
   monitor.
-- A per-monitor state file (`$XDG_STATE_HOME/bibelot/widgets-<stem>.ini`) so a
-  drag survives a restart; an unplugged monitor falls back to the last place
-  the card was seen.
-- The readings themselves: sysfs batteries, `/proc` CPU and memory, MPRIS
-  players, cava frames, Open-Meteo weather, Yahoo quotes, RSS/Atom news, photo
-  folders, the recent-documents XBEL and the reminders model.
-- Its own settings language: `(bibelot config)` names the cards and the skin in
-  Scheme, and the file is watched, so a save redraws the desktop.
-- A Scheme theme for the card's structural values and a final stylesheet.
-- Local visibility: `SIGUSR1` flips the cards, and `--toggle`, `--show` and
-  `--hide` ask the program that is already running over its own control socket.
+- The position is remembered per monitor in a state file, so a drag survives a
+  restart.
+- Unplug a monitor and the card falls back to the last place it was seen;
+  plug it back in and it returns.
+- Anchor a card to a corner (or an edge, or the middle) and it keeps that
+  corner when the screen changes shape.
+- No pixels in your settings?  The kind's standard size and a ='small=,
+  ='medium= or ='large= family are there for you.
 
-## Build and test
+** Configuration that is a program, not a form
 
-GTK4, `gtk4-layer-shell`, GNU Guile 3.0 development files and `pkg-config` are
-needed.
+- =~/.config/gagn/settings.scm= is Scheme, evaluated by the program itself with
+  libguile.  It is watched: save it and the cards redraw, with nothing having
+  to announce the change.
+- One keyword per thing worth naming, all optional, all with sane defaults:
+  =(weather #:latitude 52.52 #:longitude 13.4 #:units "metric")=.
+- A key this build does not know is not an error.  It travels into the card's
+  options and the card ignores it, so a config written for a newer =gagn=
+  still draws.
+- A bad file never ends the program: it is reported on stderr and the cards
+  already on screen stay.
 
-```sh
-cargo build
-cargo test
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-```
+** A look you can tune
 
-The GTK cards themselves need a Wayland session; the suite covers the data,
-geometry, state, theme, the settings language, snapshot decoding and the control
-socket without one.  `tests/config.rs` and `tests/theme.rs` have no libtest
-harness, because Guile is global and thread-affine: each binary has its own
-`main` and one runtime.  A card can be tried with `bibelot --config ...`;
-`--print-cards` is the same decode without a display.
+- A Scheme *theme* file for the card rhythm and a final stylesheet.
+- A *skin* for the material — palette, corner radius, opacity, shine,
+  reflection, flare — and one-key overrides per card.
+- A *frost* finish for the frosted-glass look, with the blur itself left to
+  your compositor (where it belongs).
+- Every card is a plain GTK4 widget with stable =whelk-widget-*= CSS classes,
+  so your own stylesheet can reach anything.
 
-## Running it
+** Local control, no bus
 
-The cards are started with their own settings file, or with nothing at all:
+- =SIGUSR1= flips the cards.
+- =gagn --toggle=, =--show= and =--hide= do the same from a keybinding, over a
+  per-user Unix socket guarded by =SO_PEERCRED=.
+- =--print-cards= decodes your settings and prints them, with no display
+  needed — the fastest way to check a file over SSH.
 
-```sh
-bibelot --config ~/.config/bibelot/settings.scm
-```
+** Small, and honest about it
 
-| Flag | What it is |
-| --- | --- |
-| `--config FILE` | this program's own Scheme settings (`$XDG_CONFIG_HOME/bibelot/settings.scm`) |
-| `--settings FILE` | read a `widgets.json` snapshot instead, when one exists (`$XDG_RUNTIME_DIR/bibelot/widgets.json`) |
-| `--print-cards` | print the decoded cards and skin and exit, with no display |
-| `--toggle` | flip the cards of the running bibelot and exit |
-| `--show` | show the cards of the running bibelot and exit |
-| `--hide` | hide the cards of the running bibelot and exit |
-| `--version`, `-V` | print the version and exit |
-| `--help`, `-h` | print the usage and exit |
+- One process, no daemon, no D-Bus service, no second configuration format to
+  keep in step.
+- Networked cards make one asynchronous request at a time; a late answer for a
+  card that went away paints nothing.
+- Hidden cards keep their surfaces and timers, so showing them again is
+  instant.
+- A save only rebuilds what changed, so it does not restart a note's file
+  watch or a player's MPRIS subscription.
 
-The cards are read from `--settings` when that file exists, from `--config` when
-it does not, and from a desktop with no cards and the built-in skin when neither
-does.  A snapshot wins over the settings file because whoever wrote one
-evaluated the same settings and applied the user's GUI overrides to them.
+* Requirements
 
-A save of the settings file redraws the cards without anything having to
-announce it; a snapshot is re-read when its generation moves.  A file that is
-missing, unreadable, or in a version this program does not know is reported on
-stderr and the cards already on screen stay.  Nothing about a bad file ends the
+| What                | Why                                                       |
+|---------------------+-----------------------------------------------------------|
+| Linux + Wayland     | The cards are layer-shell surfaces; a compositor that speaks =wlr-layer-shell= is required (niri, Hyprland, Sway, River, Wayfire, …) |
+| GTK4 (≥ 4.18)       | The cards themselves                                      |
+| =gtk4-layer-shell=  | Placing a window on the desktop layer                     |
+| GNU Guile 3.0       | The settings language and the theme                       |
+| =pkg-config=        | Found at build time, for the two above                    |
+| Rust 1.92 or newer  | Edition 2024 and friends                                  |
+
+Reading a card needs nothing extra beyond the usual tools: =cava= for the
+visualizer, an MPRIS player for Now Playing, and a network for weather, stocks
+and news.
+
+* Install
+
+Pick whichever of these matches your machine; they all end with a =gagn= on
+your =$PATH= and the two Scheme modules where =gagn= looks for them.
+
+** Guix
+
+The recipe in =guix.scm= needs Rust 1.92, so build it with the pinned channel:
+
+#+begin_src sh
+guix time-machine --channels=channels.scm -- build -f guix.scm
+#+end_src
+
+For a development environment with the toolchain, Guile 3.0, GTK4 and layer
+shell already in place:
+
+#+begin_src sh
+guix shell -m manifest.scm
+#+end_src
+
+** Nix
+
+#+begin_src sh
+nix-build -E 'with import <nixpkgs> {}; callPackage ./default.nix {}'
+#+end_src
+
+** From a checkout, with the installer
+
+#+begin_src sh
+scripts/install.sh --prefix=/usr/local
+#+end_src
+
+The installer builds and stages the program, =(gagn config)=, =(gagn theme)=
+and the documentation.  Both halves matter: a program that looks for its
+settings language under its own prefix needs the modules installed beside it.
+
+| Flag             | What it does                                        |
+|------------------+-----------------------------------------------------|
+| =--prefix DIR=   | install under =DIR= (default: =/usr/local=)          |
+| =--destdir DIR=  | stage under =DIR=, as package recipes do            |
+| =--no-build=     | install the =target/release/gagn= already built      |
+
+** Just build it
+
+#+begin_src sh
+cargo build --release
+./target/release/gagn --help
+#+end_src
+
+A debug build finds the Scheme modules in the checkout by itself, so
+=cargo run -- --print-cards= works before anything is installed.  A release
+install looks in =<prefix>/share/guile/site/3.0= and =/usr/share/guile/site/3.0=,
+and =GAGN_SCHEME_DIR= overrides both.
+
+** Check that it arrived
+
+#+begin_src sh
+gagn --version            # gagn 0.5.0
+gagn --print-cards        # the cards your settings describe, no display needed
+#+end_src
+
+* Quick start
+
+Sixty seconds, no compositor restart:
+
+#+begin_src sh
+mkdir -p ~/.config/gagn
+$EDITOR ~/.config/gagn/settings.scm
+#+end_src
+
+Put this in the file:
+
+#+begin_src scheme
+(use-modules (gagn config))
+
+(gagn!
+ #:skin (skin #:background "#181b22" #:radius 14 #:accent "#7aa2f7")
+ #:widgets
+ (list (clock #:x 40 #:y 64 #:format "%H:%M" #:show-seconds? #f)
+       (weather #:x 40 #:y 320
+                #:latitude 52.52 #:longitude 13.4
+                #:location "Berlin" #:units "metric"
+                #:forecast-days 3)))
+#+end_src
+
+Then start it:
+
+#+begin_src sh
+gagn
+#+end_src
+
+A clock and the weather appear at the top-left of your screen.  Drag either by
+its grip; the place it lands is remembered.  Edit the file, save it, and the
+cards come back in their new clothes — no restart.
+
+Not on the desktop yet?  =gagn --print-cards= tells you what the file decoded
+into, without needing a compositor at all:
+
+#+begin_example
+gagn 0.5.0 · /home/joe/.config/gagn/settings.scm
+skin foreground=none background=#181b22 accent=#7aa2f7 border_color=none radius=14 opacity=0.94 blur=0 shine=0 reflection=0 flare=0 font=none font_size=none frost=off
+2 card(s)
+card 0: clock at (40, 64) 220x240 on default, size medium, anchor top-left
+    format = "%H:%M"
+    show-seconds? = false
+card 1: weather at (40, 320) 340x220 on default, size medium, anchor top-left
+    forecast-days = 3
+    latitude = 52.52
+    location = "Berlin"
+    longitude = 13.4
+    units = "metric"
+#+end_example
+
+That is the whole loop.  Everything below is the same loop with more words.
+
+* Using it
+
+** Options
+
+#+begin_src text
+Usage: gagn [OPTIONS]
+#+end_src
+
+| Flag                | What it is                                                                      |
+|---------------------+---------------------------------------------------------------------------------|
+| =--config FILE=     | this program's own Scheme settings (=$XDG_CONFIG_HOME/gagn/settings.scm=)        |
+| =--settings FILE=   | read a =widgets.json= snapshot instead, when one exists (=$XDG_RUNTIME_DIR/gagn/widgets.json=) |
+| =--print-cards=     | print the decoded cards and skin and exit, with no display                      |
+| =--toggle=          | flip the cards of the running gagn and exit                                      |
+| =--show=            | show the cards of the running gagn and exit                                      |
+| =--hide=            | hide the cards of the running gagn and exit                                      |
+| =--version=, =-V=   | print the version and exit                                                       |
+| =--help=, =-h=      | print the usage and exit                                                         |
+
+** Where the cards come from
+
+Three sources, in this order:
+
+1. =--settings=, when that file exists.  A snapshot — how a desktop written
+   before the split is still drawn.  It wins because whoever wrote one
+   evaluated the same settings and applied the user's GUI overrides to them.
+2. =--config=, when it exists.  The normal case: your own Scheme.
+3. Neither: a desktop with no cards and the built-in skin.  Still a running
+   program, so the first save of a settings file you create draws the cards.
+
+A save of the settings file redraws the cards without anything announcing it; a
+snapshot is re-read when its generation moves.  A file that is missing,
+unreadable, or in a version this program does not know is reported on stderr
+and the cards already on screen stay.  Nothing about a bad file ends the
 program.
 
-A running bibelot flips its cards on `SIGUSR1` and ends on `SIGTERM` or `SIGINT`
+** Signals and verbs
+
+A running gagn flips its cards on =SIGUSR1= and ends on =SIGTERM= or =SIGINT=
 with exit code 0:
 
-```sh
-kill -USR1 "$(pgrep -x bibelot)"
-kill -TERM "$(pgrep -x bibelot)"
-```
+#+begin_src sh
+kill -USR1 "$(pgrep -x gagn)"
+kill -TERM "$(pgrep -x gagn)"
+#+end_src
 
-A card placed before the split keeps its place: the state file is still keyed on
-the file the cards were configured from.
+The verbs are the same flip for a keybinding or a menu:
 
-## The settings file
+#+begin_src sh
+gagn --toggle
+gagn --show
+gagn --hide
+#+end_src
 
-The cards' own settings are Scheme, evaluated by this program with libguile:
-`$XDG_CONFIG_HOME/bibelot/settings.scm` (normally
-`~/.config/bibelot/settings.scm`), or `--config PATH`.  Nothing else is needed to
-draw a desktop -- no shell, no snapshot, no JSON.  A complete file:
+They find the running program through a per-user Unix socket,
+=$XDG_RUNTIME_DIR/gagn/control.sock=, and speak one line each way:
 
-```scheme
-(use-modules (bibelot config))
+#+begin_example
+-> toggle
+<- ok shown
+<- ok hidden
+<- error <reason>
+#+end_example
 
-(bibelot!
+A verb with nothing running says =no gagn is running (no control socket at …)=
+and exits 1.  Nothing here ever rewrites your Scheme file: visibility is
+runtime state, and the next save of the settings file is what replaces it.
+
+The socket lives in a =0700= directory, is mode =0600=, and the peer uid of
+every connection is checked with =SO_PEERCRED=, so another user on the machine
+cannot hide your desktop.  A socket file left behind by a killed program is
+taken over by the next one; a socket another gagn is *answering* on is not —
+the second gagn reports that the first owns it and keeps drawing its own cards.
+The file is unlinked when the program exits.
+
+** Keybindings
+
+Whatever your compositor calls a keybinding, the command is the same:
+
+#+begin_src conf
+# Sway / River / Wayfire
+bindsym $mod+w exec gagn --toggle
+
+# niri (~/.config/niri/config.kdl)
+Mod+W { spawn "gagn" "--toggle"; }
+
+# Hyprland
+bind = SUPER, W, exec, gagn --toggle
+#+end_src
+
+* Configuration
+
+** The settings file
+
+=$XDG_CONFIG_HOME/gagn/settings.scm= (normally
+=~/.config/gagn/settings.scm=), or =--config PATH=.  It is Scheme, evaluated by
+=gagn= itself with libguile: nothing else is needed to draw a desktop — no
+shell, no snapshot, no JSON.
+
+A complete file, and a good one to start from:
+
+#+begin_src scheme
+(use-modules (gagn config))
+
+(gagn!
  #:skin (skin #:background "#181b22"
               #:radius 12
               #:accent "#7aa2f7"
@@ -126,298 +385,424 @@ draw a desktop -- no shell, no snapshot, no JSON.  A complete file:
        (reminders #:x 2400 #:y 64
                   #:anchor 'top-right
                   #:items "Water the plants,Read the manual")))
-```
+#+end_src
 
-`(bibelot-snapshot->alist)` returns what that said, as the alist the Rust side
-decodes -- the same shape `shell-widgets->alists` produced when a shell
+=(gagn-snapshot->alist)= returns what that said, as the alist the Rust side
+decodes — the same shape =shell-widgets->alists= produced when a shell
 evaluated the settings, so a card is one card whichever half wrote it.
 
-### `(bibelot! ...)`
+** =(gagn! ...)=
 
 The entry point, and the only form a settings file has to call.
 
-| Key | Default | What it is |
-| --- | --- | --- |
-| `#:skin` | `(skin)` | the material every card wears |
-| `#:widgets` | `'()` | the cards, as a list of constructors |
+| Key        | Default | What it is                                 |
+|------------+---------+--------------------------------------------|
+| =#:skin=   | =(skin)= | the material every card wears              |
+| =#:widgets= | ='()=   | the cards, as a list of constructors        |
 
-Every keyword is optional: `(bibelot! #:skin (skin))` is a desktop with no cards
+Every keyword is optional: =(gagn! #:skin (skin))= is a desktop with no cards
 and the built-in material, which is what a file that says nothing draws.
 
-### `(skin ...)`
+** =(skin ...)=
 
-The material.  Every default is the value `bibelot::Skin::default` holds, so a
+The material.  Every default is the value =gagn::Skin::default= holds, so a
 file that names one key changes one thing.
 
-| Key | Default | What it is |
-| --- | --- | --- |
-| `#:foreground` | `#f` | text colour; `#f` is "the card names no such colour" |
-| `#:background` | `"#181b22"` | card colour |
-| `#:accent` | `#f` | the colour a reading uses for emphasis |
-| `#:border-color` | `#f` | the hairline around the card |
-| `#:radius` | `12` | corner radius in pixels |
-| `#:opacity` | `0.94` | card opacity, `0`..`1` |
-| `#:blur` | `0` | pixels of backdrop the compositor is asked for |
-| `#:shine` | `0.0` | the sweep of light across the top, `0`..`1` |
-| `#:reflection` | `0.0` | the reflection under the card, `0`..`1` |
-| `#:flare` | `0.0` | the glow at a corner, `0`..`1` |
-| `#:font` | `#f` | a CSS font description such as `"Inter 11"` |
-| `#:font-size` | `#f` | a CSS font size such as `"13px"` |
-| `#:frost` | `(frost)` | the frosted-glass finish |
+| Key              | Default      | What it is                                                  |
+|------------------+--------------+-------------------------------------------------------------|
+| =#:foreground=   | =#f=         | text colour; =#f= is "the card names no such colour"        |
+| =#:background=   | ="#181b22"=  | card colour                                                 |
+| =#:accent=       | =#f=         | the colour a reading uses for emphasis                      |
+| =#:border-color= | =#f=         | the hairline around the card                                |
+| =#:radius=       | =12=         | corner radius in pixels                                     |
+| =#:opacity=      | =0.94=       | card opacity, =0=..=1=                                      |
+| =#:blur=         | =0=          | pixels of backdrop the compositor is asked for              |
+| =#:shine=        | =0.0=        | the sweep of light across the top, =0=..=1=                 |
+| =#:reflection=   | =0.0=        | the reflection under the card, =0=..=1=                     |
+| =#:flare=        | =0.0=        | the glow at a corner, =0=..=1=                              |
+| =#:font=         | =#f=         | a CSS font description such as ="Inter 11"=                 |
+| =#:font-size=    | =#f=         | a CSS font size such as ="13px"=                            |
+| =#:frost=        | =(frost)=    | the frosted-glass finish                                    |
 
-`(frost ...)` is the finish a card is drawn with, and its defaults are the ones
-`bibelot::Frost::default` holds:
+** =(frost ...)=
 
-| Key | Default | What it is |
-| --- | --- | --- |
-| `#:enabled` | `#f` | whether the finish is painted |
-| `#:tint` | `""` | the colour laid over the card's own; empty keeps its own |
-| `#:opacity` | `0.62` | the tint's alpha |
-| `#:warmth` | `0.35` | how strongly the warm gradients show |
-| `#:grain` | `0.06` | the grain that keeps a blurred backdrop from banding |
-| `#:highlight` | `0.30` | the hairline along the top edge |
-| `#:shadow` | `0.35` | the soft shadow under a floating card |
+The finish a card is drawn with; the defaults are the ones
+=gagn::Frost::default= holds.
 
-### Cards
+| Key           | Default | What it is                                                     |
+|---------------+---------+----------------------------------------------------------------|
+| =#:enabled=   | =#f=    | whether the finish is painted                                  |
+| =#:tint=      | =""=    | the colour laid over the card's own; empty keeps its own       |
+| =#:opacity=   | =0.62=  | the tint's alpha                                               |
+| =#:warmth=    | =0.35=  | how strongly the warm gradients show                           |
+| =#:grain=     | =0.06=  | the grain that keeps a blurred backdrop from banding           |
+| =#:highlight= | =0.30=  | the hairline along the top edge                                |
+| =#:shadow=    | =0.35=  | the soft shadow under a floating card                          |
 
-Sixteen constructors: `clock`, `calendar`, `weather`, `battery`, `notes`,
-`reminders`, `world-clock`, `stocks`, `now-playing`, `visualizer`, `media`,
-`photos`, `files`, `news`, `system` and `custom`.  A kind this build has no
-constructor for is still expressible with `(card 'kind #:option value ...)`.
+A Wayland client cannot blur what is behind it, so the *blur* is your
+compositor's job and the *glass* is =gagn='s.  Ask your compositor to blur the
+cards by their layer-shell namespace, =whelk-widget=:
+
+#+begin_src conf
+# niri
+layer-rule {
+    match namespace="^whelk-widget$"
+    background-effect { blur true }
+}
+
+# Hyprland
+layerrule = blur, whelk-widget
+layerrule = ignorealpha 0.1, whelk-widget
+
+# SwayFX
+layer_effects "whelk-widget" {
+    blur enable
+}
+#+end_src
+
+** Cards and where they go
+
+Sixteen constructors: =clock=, =calendar=, =weather=, =battery=, =notes=,
+=reminders=, =world-clock=, =stocks=, =now-playing=, =visualizer=, =media=,
+=photos=, =files=, =news=, =system= and =custom=.  A kind this build has no
+constructor for is still expressible with =(card 'kind #:option value ...)=.
 
 Every card takes the same placement keys:
 
-| Key | Default | What it is |
-| --- | --- | --- |
-| `#:x` | `48` | distance from the anchor's left (or right) edge, in pixels |
-| `#:y` | `64` | distance from the anchor's top (or bottom) edge, in pixels |
-| `#:width` | the kind's standard width | pixels |
-| `#:height` | the kind's standard height | pixels |
-| `#:monitor` | `"default"` | `"default"` or a connector name such as `"DP-1"` |
-| `#:size` | `'medium` | `'small`, `'medium` or `'large`; scales the kind's standard size when the card names no pixels |
-| `#:anchor` | `'top-left` | `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom` or `bottom-right` |
-| `#:options` | `'()` | an alist of the card's own keys; it wins over the flat keywords |
+| Key         | Default      | What it is                                                             |
+|-------------+--------------+------------------------------------------------------------------------|
+| =#:x=       | =48=         | distance from the anchor's left (or right) edge, in pixels             |
+| =#:y=       | =64=         | distance from the anchor's top (or bottom) edge, in pixels             |
+| =#:width=   | kind's size  | pixels                                                                 |
+| =#:height=  | kind's size  | pixels                                                                 |
+| =#:monitor= | ="default"=  | ="default"= or a connector name such as ="DP-1"=                        |
+| =#:size=    | ='medium=    | ='small=, ='medium= or ='large=; scales the kind's size when no pixels are named |
+| =#:anchor=  | ='top-left=  | ='top-left=, ='top=, ='top-right=, ='left=, ='center=, ='right=, ='bottom-left=, ='bottom= or ='bottom-right= |
+| =#:options= | ='()=        | an alist of the card's own keys; it wins over the flat keywords        |
 
 A card that names no size takes its kind's standard size:
 
-| Kind | Size | Kind | Size |
-| --- | --- | --- | --- |
-| clock | 220 × 240 | stocks | 340 × 280 |
-| calendar | 340 × 330 | now-playing | 340 × 220 |
-| weather | 340 × 220 | visualizer | 360 × 220 |
-| battery | 240 × 180 | media | 360 × 260 |
-| notes | 340 × 260 | photos | 280 × 260 |
-| reminders | 340 × 300 | files | 320 × 260 |
-| world-clock | 260 × 260 | news | 340 × 300 |
-| system | 280 × 280 | custom | 320 × 220 |
+| Kind        | Size      | Kind        | Size      |
+|-------------+-----------+-------------+-----------|
+| clock       | 220 × 240 | stocks      | 340 × 280 |
+| calendar    | 340 × 330 | now-playing | 340 × 220 |
+| weather     | 340 × 220 | visualizer  | 360 × 220 |
+| battery     | 240 × 180 | media       | 360 × 260 |
+| notes       | 340 × 260 | photos      | 280 × 260 |
+| reminders   | 340 × 300 | files       | 320 × 260 |
+| world-clock | 260 × 260 | news        | 340 × 300 |
+| system      | 280 × 280 | custom      | 320 × 220 |
 
-Every card also reads these, in its `options` alist:
+** What every card understands
 
-| Key | What it is |
-| --- | --- |
-| `#:title` | the header's text, instead of the kind's own |
-| `#:tooltip` | hover text |
-| `#:css` | rules added to this card's own stylesheet |
-| `#:interval` | refresh cadence in seconds; `0` paints once |
-| `#:header?` | `#f` draws the card without its header |
-| `#:transparent?` | `#t` drops the background, border and shadow |
-| `#:on-click`, `#:on-click-middle`, `#:on-click-right` | a command to run |
-| `#:on-scroll-up`, `#:on-scroll-down` | a command to run |
-| `#:foreground`, `#:background`, `#:accent`, `#:opacity`, `#:blur`, `#:radius`, `#:shine`, `#:reflection`, `#:flare` | the skin keys above, for this card only |
+These live in the card's =options= alist and work on every kind:
 
-The keys that belong to one kind:
+| Key                                                     | What it is                                              |
+|---------------------------------------------------------+---------------------------------------------------------|
+| =#:title=                                               | the header's text, instead of the kind's own            |
+| =#:tooltip=                                             | hover text                                              |
+| =#:css=                                                 | rules added to this card's own stylesheet               |
+| =#:interval=                                            | refresh cadence in seconds; =0= paints once              |
+| =#:header?=                                             | =#f= draws the card without its header                  |
+| =#:transparent?=                                        | =#t= drops the background, border and shadow            |
+| =#:on-click=, =#:on-click-middle=, =#:on-click-right=   | a command to run                                        |
+| =#:on-scroll-up=, =#:on-scroll-down=                    | a command to run                                        |
+| =#:foreground=, =#:background=, =#:accent=, =#:opacity=, =#:blur=, =#:radius=, =#:shine=, =#:reflection=, =#:flare= | the skin keys above, for this card only |
 
-| Kind | Keys | What they mean |
-| --- | --- | --- |
-| clock | `#:style`, `#:format`, `#:date-format`, `#:show-seconds?`, `#:timezone` | `'digital` for a digital face; two `strftime` patterns; the face's zone |
-| calendar | `#:show-week-numbers?` | an ISO week column |
-| weather | `#:latitude`, `#:longitude`, `#:location`, `#:units`, `#:forecast-days` | the place, `"metric"` or `"imperial"`, and how many days under today |
-| battery | `#:device`, `#:warning`, `#:critical` | a sysfs device name and two percentages that colour the reading |
-| notes | `#:file`, `#:text` | the file to show, else the text, else what to write |
-| reminders | `#:items` | comma or newline separated; `[x] ` marks a row done |
-| world-clock | `#:cities`, `#:day-night?` | `"Name=Zone"` entries separated by commas; a day/night mark |
-| stocks | `#:symbols` | tickers separated by commas |
-| now-playing, media | `#:player` | the MPRIS player to follow, by name |
-| visualizer | `#:bars`, `#:framerate`, `#:mirror?`, `#:peaks?` | the cava columns, its frame rate, and two marks |
-| photos | `#:path`, `#:paths`, `#:limit` | a folder, several folders, and how many pictures |
-| files | `#:limit` | how many recent documents |
-| news | `#:feeds`, `#:url`, `#:limit` | RSS/Atom feeds and how many headlines |
-| system | none | the machine's own readings; no options |
-| custom | `#:exec`, `#:empty`, `#:interval` | the command to run, what to say when it prints nothing, and its cadence |
+A card that names its own colour changes only that colour; everything it did
+not name still comes from the skin.
 
-A key nothing owns is not an error: it travels into the card's `options` alist
-and the card ignores it, so a settings file written for a newer bibelot still
+** What each kind reads
+
+| Kind                  | Keys                                                    | What they mean                                                            |
+|-----------------------+---------------------------------------------------------+---------------------------------------------------------------------------|
+| clock                 | =#:style=, =#:format=, =#:date-format=, =#:show-seconds?=, =#:timezone= | ='digital= for a digital face; two =strftime= patterns; the face's zone |
+| calendar              | =#:show-week-numbers?=                                  | an ISO week column                                                        |
+| weather               | =#:latitude=, =#:longitude=, =#:location=, =#:units=, =#:forecast-days= | the place, ="metric"= or ="imperial"=, and how many days under today     |
+| battery               | =#:device=, =#:warning=, =#:critical=                   | a sysfs device name and two percentages that colour the reading            |
+| notes                 | =#:file=, =#:text=                                      | the file to show, else the text, else what to write                        |
+| reminders             | =#:items=                                               | comma or newline separated; a row starting with =[x]= is done        |
+| world-clock           | =#:cities=, =#:day-night?=                              | ~"Name=Zone"~ entries separated by commas; a day/night mark                |
+| stocks                | =#:symbols=                                             | tickers separated by commas                                                |
+| now-playing, media    | =#:player=                                              | the MPRIS player to follow, by name                                        |
+| visualizer            | =#:bars=, =#:framerate=, =#:mirror?=, =#:peaks?=        | the cava columns, its frame rate, and two marks                            |
+| photos                | =#:path=, =#:paths=, =#:limit=                          | a folder, several folders, and how many pictures                            |
+| files                 | =#:limit=                                               | how many recent documents                                                  |
+| news                  | =#:feeds=, =#:url=, =#:limit=                           | RSS/Atom feeds and how many headlines                                      |
+| system                | none                                                    | the machine's own readings; no options                                      |
+| custom                | =#:exec=, =#:empty=, =#:interval=                       | the command to run, what to say when it prints nothing, and its cadence     |
+
+Paths in a settings file (=notes=, =photos=, =custom=) are taken literally:
+=gagn= does not expand =~=, so write =/home/you/todo.md= rather than
+=~/todo.md=.
+
+Some examples of the ones with a personality:
+
+#+begin_src scheme
+;; a clock with a face, a date and no seconds
+(clock #:style 'digital #:format "%H:%M" #:date-format "%a %d %b" #:show-seconds? #f)
+
+;; three cities, with a day/night mark
+(world-clock #:cities "Berlin=Europe/Berlin,Tokyo=Asia/Tokyo,New York=America/New_York"
+             #:day-night? #t)
+
+;; a note that follows a file, and one that is just text
+(notes #:file "/home/joe/todo.md" #:title "Todo")
+(notes #:text "Ship it." #:header? #f #:transparent? #t)
+
+;; the one command you check a hundred times a day
+(custom #:exec "date +%H:%M" #:interval 10)
+
+;; a visualizer that mirrors itself and keeps peaks
+(visualizer #:bars 48 #:framerate 60 #:mirror? #t #:peaks? #t)
+#+end_src
+
+** Refresh cadence
+
+Every card has a cadence that suits its reading, and =#:interval= overrules it.
+=0= paints once and never again.
+
+| Cadence  | Kinds                                                                |
+|----------+----------------------------------------------------------------------|
+| 1 s      | clock, media                                                          |
+| 5 s      | now-playing, system                                                   |
+| 30 s     | battery, world-clock, photos (notes with a =#:file=)                    |
+| 60 s     | calendar, files                                                       |
+| 300 s    | stocks, custom (never faster than 5 s)                                 |
+| 1800 s   | weather, news                                                         |
+| once     | notes without a file, reminders, visualizer                            |
+
+** Keys nothing owns
+
+A key nothing owns is not an error: it travels into the card's =options= alist
+and the card ignores it, so a settings file written for a newer gagn still
 draws.  A card with no kind, or a row that is not a card at all, is left out
 rather than drawn empty.
 
-`--print-cards` is how a settings file is checked without a compositor:
+** Checking a file without a display
 
-```sh
-bibelot --print-cards --config ~/.config/bibelot/settings.scm
-```
+=--print-cards= is how a settings file is checked without a compositor:
 
-It prints the decoded cards, their options and the material they wear, and exits.
+#+begin_src sh
+gagn --print-cards --config ~/.config/gagn/settings.scm
+#+end_src
 
-## The control socket
+It prints the decoded cards, their options and the material they wear, and
+exits.
 
-There is no control bus and nothing to reconnect to.  What a shell used to send
-over its socket is local now, and the two halves are a signal and a verb.
+** The Scheme theme
 
-`SIGUSR1` flips the cards.  The signal is blocked in every thread and waited for
-on one thread of its own, which marshals the flip onto the GTK main loop -- where
-the cards live -- so nothing runs in a signal's own context.
+The settings file says *what* the cards are; the theme says *how they breathe*.
+=$XDG_CONFIG_HOME/gagn/theme.scm= (or =GAGN_THEME=PATH=) is evaluated inside
+=(gagn theme)=, so it needs no import:
 
-`--toggle`, `--show` and `--hide` are the same flip for a keybinding or a menu.
-They find the bibelot that is running through a per-user Unix socket,
-`$XDG_RUNTIME_DIR/bibelot/control.sock`, and speak one line each way:
-
-```text
--> toggle
-<- ok shown
-<- ok hidden
-<- error <reason>
-```
-
-The verbs are `toggle`, `show` and `hide`; the answer is `ok shown`, `ok hidden`
-or `error <reason>`.  A verb with nothing running says
-`no bibelot is running (no control socket at ...)` and exits 1, and a
-`--toggle` never rewrites the user's Scheme file: visibility is runtime state,
-and the next save of the settings file is what replaces it.
-
-The socket lives in a `0700` directory, is mode `0600`, and the peer uid of every
-connection is checked with `SO_PEERCRED`, so another user on the machine cannot
-hide the desktop.  A socket file left behind by a killed program is taken over by
-the next one; a socket another bibelot is *answering* on is not.  The second
-bibelot reports that the first owns the socket and keeps drawing its own cards,
-and the file is unlinked when the program exits.
-
-`SIGTERM` and `SIGINT` end the program, which exits 0 and unlinks the socket.
-
-A hidden card keeps its surface and its timers, so showing it again is instant.
-A rebuild only replaces what changed: `Widgets::build` keeps the cards it
-already has when the configuration, the material, the theme, the outputs and
-the state file are the same, because a settings save must not restart a note's
-file watch or a player's MPRIS subscription.
-
-## The snapshot
-
-A snapshot is the other way the cards can learn what they are, kept for a
-desktop written before the shell went away.  It is a =widgets.json= that starts
-with `{"version":1,"generation":N,"whelk":"X.Y.Z"}` and carries the cards, the
-first bar's skin (frosted-glass finish included) and the generation that reload
-is keyed by.  `src/document.rs` decodes it:
-
-- a version other than 1 is refused, and the error names the version it saw;
-- the geometry, monitor, size family and anchor of every card become a
-  `bibelot::WidgetConfig`;
-- an option keeps the type the settings file gave it: a boolean, a whole number
-  as `SchemeValue::Integer`, another number as `SchemeValue::Number`, a string
-  as `Text`, an array as `List`, an object as `Alist` and `null` as `Other`;
-- a key the document does not carry falls back to the built-in default, and a
-  key the shell wrote as `null` is the bar saying it named no such colour, so
-  the card keeps its own;
-- unknown keys are ignored, in the document and inside the skin alike.
-
-The other way is the settings file above, and it produces the *same*
-`bibelot::document::Snapshot`: `src/settings.rs` reads `(bibelot config)` through
-the process's one Guile runtime, `document::card_from_alist` and
-`document::skin_from_alist` decode each row with the rules on this page, and the
-generation is 0 because a file has no generation.  Whichever way a desktop
-arrived, `Widgets::build` sees the same types.
-
-The theme is deliberately not in either of them; see below.
-
-## Install
-
-```sh
-scripts/install.sh --prefix=/usr/local
-```
-
-The installer builds and stages the program, `(bibelot config)`, `(bibelot
-theme)` and the documentation -- a program that looks for its settings language
-under its own prefix needs both halves installed.  `default.nix`, `guix.scm` and
-`manifest.scm` provide the standalone Nix package, Guix package and development
-shell.
-
-The Guix package needs Rust 1.92, so build it with the pinned channel:
-`guix time-machine --channels=channels.scm -- build -f guix.scm`.
-
-## The host contract
-
-Bibelot is a program: no host links it any more, and nothing starts it with a
-socket.  `--settings` is still read when a snapshot exists, so a desktop written
-before 0.4.0 draws unchanged; `--config` is what a session passes and what the
-program reads its own settings from.
-
-`bibelot::Widgets::build` is the call the program makes once it has decoded a
-snapshot (from Scheme or from a file): the GTK application, the typed card
-configs, a `bibelot::Skin`, a `bibelot::Theme` and the settings path (which is
-what the state file is keyed by).  A card that names its own `#:foreground`,
-`#:background`, `#:accent`, `#:opacity`, `#:blur`, `#:radius`, `#:shine`,
-`#:reflection` or `#:flare` changes only what it named.  The card classes keep
-the `whelk-widget-*` names so settings written before the split still select
-them.
-
-The state file that remembers dragged positions is keyed by the file the cards
-were configured from: `widgets-settings.ini` when the program read its own
-`settings.scm`, and `widgets-widgets.json.ini` when a snapshot was handed over.
-Either way a card placed before the split keeps its place.
-
-## The Scheme theme
-
-The theme is read by bibelot itself: the card rhythm and the extra stylesheet
-are the cards' business.  The program starts one Guile runtime (Guile is global
-and thread-affine, so there can only be one per process), reads the user's
-module on startup and again on every reload, and falls back to
-`Theme::default()` when the runtime or the file cannot be read.
-
-`scheme/bibelot/theme.scm` carries the defaults.  It returns an alist from
-`widget-theme`:
-
-```scheme
+#+begin_src scheme
 (configure-widgets! #:card-padding 18
                     #:card-gap 12
                     #:extra-css ".whelk-widget-clock-time { font-size: 34px; }")
-```
+#+end_src
 
-`card-padding` and `card-gap` are pixels, and `extra-css` is appended after the
-structural stylesheet.  A user file passed to `Guile::theme` is evaluated inside
-the module, so it needs no import; a file that raises is reported and the
-defaults are used instead of half a theme.
-
-The user file is `BIBELOT_THEME`, or `$XDG_CONFIG_HOME/bibelot/theme.scm`
-(`~/.config/bibelot/theme.scm`).  `theme::user_theme_path()` is the one
-resolver, and `document::theme` is the one caller.
+| Key               | Default | What it is                                              |
+|-------------------+---------+----------------------------------------------------------|
+| =#:card-padding=  | =14=    | space inside every card, in pixels                        |
+| =#:card-gap=      | =9=     | the gap between a card's header, body and footer          |
+| =#:extra-css=     | =""=    | rules appended after the structural stylesheet            |
 
 The theme and the settings language are found in the same places, by one
-function: `theme::scheme_paths` (which `settings::scheme_paths` re-exports).
-`BIBELOT_SCHEME_DIR` points the loader at a development or staged module tree;
-debug builds also find the checkout; a release install looks in
-`<prefix>/share/guile/site/3.0` and `/usr/share/guile/site/3.0`.  The working
+function: =GAGN_SCHEME_DIR= points the loader at a development or staged module
+tree, debug builds also find the checkout, and a release install looks in
+=<prefix>/share/guile/site/3.0= and =/usr/share/guile/site/3.0=.  The working
 directory is never one of them.
 
-## Layout
+* Compatibility, and what was kept on purpose
+
+** The snapshot from the shell
+
+Before it was a program, the cards lived inside a shell.  That shell wrote a
+=widgets.json= and talked to the cards over a socket; the socket is gone, but
+the snapshot is still readable, so a desktop configured before the split draws
+unchanged.
+
+A snapshot starts with ={"version":1,"generation":N,"whelk":"X.Y.Z"}= and
+carries the cards, the first bar's skin (frosted-glass finish included) and the
+generation that reload is keyed by.  =src/document.rs= decodes it:
+
+- a version other than 1 is refused, and the error names the version it saw;
+- the geometry, monitor, size family and anchor of every card become a
+  =gagn::WidgetConfig=;
+- an option keeps the type the settings file gave it: a boolean, a whole number
+  as =SchemeValue::Integer=, another number as =SchemeValue::Number=, a string
+  as =Text=, an array as =List=, an object as =Alist= and =null= as =Other=;
+- a key the document does not carry falls back to the built-in default, and a
+  key the shell wrote as =null= is the bar saying it named no such colour, so
+  the card keeps its own;
+- unknown keys are ignored, in the document and inside the skin alike.
+
+Whichever way a desktop arrived — a snapshot file or a settings file —
+=Widgets::build= sees the same types.
+
+** The state file
+
+The state file that remembers dragged positions is keyed by the file the cards
+were configured from: =widgets-settings.ini= when the program read its own
+=settings.scm=, and =widgets-widgets.json.ini= when a snapshot was handed over.
+It lives under =$XDG_STATE_HOME/whelk/= (or =~/.local/state/whelk/=), which is
+what lets a card placed before the split keep its place.
+
+** Names kept on purpose
+
+The GTK application id became =org.jointhefreeworld.gagn=, but three things
+still say =whelk=:
+
+1. the layer-shell namespace =whelk-widget=, so a compositor rule that blurs
+   the cards keeps matching;
+2. the =whelk-widget-*= CSS class names, so a stylesheet written before the
+   split still selects the cards;
+3. the state directory =$XDG_STATE_HOME/whelk/=, so a dragged card does not
+   jump.
+
+Renaming them would have been tidier and would have broken somebody's desktop.
+
+** Coming from bibelot
+
+#+begin_src sh
+mv ~/.config/bibelot ~/.config/gagn   # when ~/.config/gagn does not exist yet
+#+end_src
+
+Then, in =settings.scm=: =(use-modules (gagn config))= and =(gagn! ...)=
+instead of =(bibelot config)= and =(bibelot! ...)=.  The environment variables
+followed too: =GAGN_SCHEME_DIR= and =GAGN_THEME=.  [[file:NEWS.org][NEWS.org]] has
+the full list.
+
+* Using gagn as a library
+
+=gagn= is a program: nothing has to link it, and nothing starts it with a
+socket.  It is also a Rust library, for a host that would rather draw the cards
+itself.
+
+=gagn::Widgets::build= is the call that matters: it takes the GTK application,
+the typed card configs, a =gagn::Skin=, a =gagn::Theme= and the settings path
+(which is what the state file is keyed by).  A card that names its own
+=#:foreground=, =#:background=, =#:accent=, =#:opacity=, =#:blur=, =#:radius=,
+=#:shine=, =#:reflection= or =#:flare= changes only what it named.
+
+The rest of the contract:
+
+- =document::decode= reads a =widgets.json=; =settings::read= reads a Scheme
+  file through the process's one Guile runtime; both answer a
+  =document::Snapshot=.
+- =Widgets::build= keeps the cards it already has when the configuration, the
+  material, the theme, the outputs and the state file are the same, so a save
+  does not restart a note's file watch or a player's MPRIS subscription.
+- The card classes keep the =whelk-widget-*= names so existing stylesheets
+  still select them.
+- Guile is global and thread-affine: exactly one runtime per process, started
+  on the main thread.  =gagn::guile::Guile= is that runtime and
+  =gagn::theme::scheme_paths= is the one resolver for the modules.
+
+[[file:docs/widgets.org][docs/widgets.org]] is the engine's map: the data, the readers, the skin, the
+control socket and the theme, module by module.
+
+* Troubleshooting
+
+| Symptom | What it usually is |
+|---------+--------------------|
+| Nothing on screen | No Wayland session, or a compositor without =wlr-layer-shell=.  =gagn --print-cards= still works, and so does =gagn --toggle= if a program is running |
+| =no gagn is running (no control socket at …)= | The program is not running, or it is running as another user |
+| =the theme could not be read= on stderr | The theme file raised; the built-in theme is used instead |
+| A settings file that draws nothing | Every row needs a kind; a row that is not a card is left out.  =--print-cards= says which rows survived |
+| =an error this program does not know= | A =widgets.json= with a version other than 1 |
+| =(gagn config)= or =(gagn theme)= is not found | The Scheme modules are not on the load path: =GAGN_SCHEME_DIR= names a module tree, a debug build finds the checkout, and an install puts them under =share/guile/site/3.0= |
+| Cards are flat and blurless | The compositor needs a layer rule matching the =whelk-widget= namespace; the frost section above has the rules |
+
+Anything the program refuses is printed to stderr with the reason; a running
+desktop is never disturbed by a bad file.
+
+* Project layout
 
 | Path | What lives there |
-| --- | --- |
-| `src/main.rs` | the `bibelot` program: flags, the GTK application, the source order, the config watch, the signals |
-| `src/document.rs` | `widgets.json` (and the alists `(bibelot config)` writes) decoded into cards and a skin, and the theme read from Scheme |
-| `src/settings.rs` | the settings file: its path, its Scheme load path, and the snapshot it decodes into |
-| `src/control.rs` | the per-user control socket: `toggle`, `show` and `hide`, one line each way |
-| `src/widgets.rs` | the kind catalogue, geometry, pure readings and the typed config |
-| `src/desktopwidgets.rs` | the GTK surfaces, drag, timers and the manager |
-| `src/widgetstate.rs` | the placement and per-widget state file |
-| `src/batterybar.rs`, `src/cpubar.rs`, `src/memorybar.rs` | the system readings |
-| `src/mpris.rs`, `src/command.rs`, `src/format.rs`, `src/json.rs`, `src/sources.rs` | the readers the cards share |
-| `src/visualizer.rs` | one cava process per visualizer card |
-| `src/skin.rs`, `src/style.rs`, `src/frost.rs` | the host palette turned into a card stylesheet |
-| `src/theme.rs`, `src/guile.rs` | `(bibelot theme)`, `(bibelot config)` and the one Guile boundary |
-| `scheme/bibelot/config.scm` | the settings language: `bibelot!`, `skin`, `frost` and the card constructors |
-| `scheme/bibelot/theme.scm` | the theme's defaults and `configure-widgets!` |
-| `tests/config.rs`, `tests/theme.rs` | the two Scheme modules, read without a display (no libtest harness: Guile is thread-affine) |
-| `docs/widgets.org` | the engine's internals and host contract |
-| `NEWS.org` | the changelog |
+|------+------------------|
+| =src/main.rs= | the =gagn= program: flags, the GTK application, the source order, the config watch, the signals |
+| =src/document.rs= | =widgets.json= (and the alists =(gagn config)= writes) decoded into cards and a skin, and the theme read from Scheme |
+| =src/settings.rs= | the settings file: its path, its Scheme load path, and the snapshot it decodes into |
+| =src/control.rs= | the per-user control socket: =toggle=, =show= and =hide=, one line each way |
+| =src/widgets.rs= | the kind catalogue, geometry, pure readings and the typed config |
+| =src/desktopwidgets.rs= | the GTK surfaces, drag, timers and the manager |
+| =src/widgetstate.rs= | the placement and per-widget state file |
+| =src/batterybar.rs=, =src/cpubar.rs=, =src/memorybar.rs= | the system readings |
+| =src/mpris.rs=, =src/command.rs=, =src/format.rs=, =src/json.rs=, =src/sources.rs= | the readers the cards share |
+| =src/visualizer.rs= | one cava process per visualizer card |
+| =src/skin.rs=, =src/style.rs=, =src/frost.rs= | the host palette turned into a card stylesheet |
+| =src/theme.rs=, =src/guile.rs= | =(gagn theme)=, =(gagn config)= and the one Guile boundary |
+| =src/guile/sys.rs= | the small, audited libguile C ABI |
+| =scheme/gagn/config.scm= | the settings language: =gagn!=, =skin=, =frost= and the card constructors |
+| =scheme/gagn/theme.scm= | the theme's defaults and =configure-widgets!= |
+| =tests/config.rs=, =tests/theme.rs= | the two Scheme modules, read without a display (no libtest harness: Guile is thread-affine) |
+| =docs/widgets.org= | the engine's internals and host contract |
+| =docs/gagn-banner.svg= | the artwork at the top of this page |
+| =NEWS.org= | the changelog |
 
-## License
+* Contributing
 
-MIT.
+Yes, please.  This is a small project, and most of it exists because somebody
+noticed something annoying about their desktop.  Every bug report, patch,
+clearer doc sentence and screenshot of a beautiful desktop helps.
+
+** Reporting a bug
+
+Open an issue at [[https://github.com/jjba23/gagn/issues]] and include:
+
+1. what you expected, and what happened;
+2. =gagn --version= and your compositor;
+3. the output of =gagn --print-cards= (it needs no display) and, if the cards
+   drew, anything on stderr;
+4. the smallest settings file that shows it.  Nine times out of ten that file
+   *is* the bug report.
+
+** Sending a patch
+
+- Fork, branch, and keep the change focused: one idea per branch.
+- Then, please, run the four commands below.  They are what CI would run if this
+  project had CI, and they are what a reviewer runs before merging:
+
+#+begin_src sh
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+scripts/release.sh verify      # tests, the install smoke test, and Nix/Guix when present
+#+end_src
+
+- Say what you verified.  "Ran =cargo test= and =gagn --print-cards= against
+  the new example" is a review comment's favourite sentence.
+- No commit style police: write a subject that says what changed and why, and
+  put the rest in the body.
+
+** About the tests
+
+The suite covers the data, geometry, state, theme, the settings language,
+snapshot decoding and the control socket without a display — a Wayland session
+is only needed to *see* the cards.
+
+=tests/config.rs= and =tests/theme.rs= have no libtest harness on purpose:
+Guile is global and thread-affine, so each binary has its own =main= and one
+runtime.  A test that needs Scheme goes there.
+
+** Good first contributions
+
+- A card kind you miss.  =src/widgets.rs= has the catalogue and the size table;
+  =scheme/gagn/config.scm= has one constructor line per kind.
+- A reader for a service the cards already understand but you would like to
+  point at a different endpoint.
+- A paragraph in this README that cost you ten minutes to understand.
+- A screenshot of your desktop, so the top of this page stops being a drawing.
+
+* License
+
+MIT.  See [[file:LICENSE][LICENSE]] — Copyright © 2026 Josep Bigorra.
+
+Use it, fork it, ship it in your distribution, read the source on a rainy
+afternoon.  If it keeps a card from being useless to you, it did its job.
+
+#+begin_quote
+*gagn* — Old Norse *gain*, *benefit*, *use*.  Skål.
+#+end_quote

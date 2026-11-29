@@ -1,12 +1,12 @@
-#+title: bibelot internals
+#+title: gagn internals
 #+subtitle: the desktop widget engine
 #+options: toc:nil num:nil
 
-Bibelot is a program of its own: it reads its Scheme settings, draws the cards
+Gagn is a program of its own: it reads its Scheme settings, draws the cards
 and needs no shell to host it.  This page is the engine's map; the user-facing
 settings language is in =README.org=.  A =widgets.json= snapshot is still
 readable for a desktop written before the split, and =src/document.rs= decodes
-both it and the alists =(bibelot config)= returns into the same cards.
+both it and the alists =(gagn config)= returns into the same cards.
 
 * The data and the cards
 
@@ -44,9 +44,9 @@ readers behind the networked and command cards.
 
 * The skin
 
-A =bibelot::Skin= is the palette, material options and frosted-glass finish a
+A =gagn::Skin= is the palette, material options and frosted-glass finish a
 card wears.  It arrives one of two ways: a =widgets.json= snapshot carries the
-first bar's copy, or =scheme/bibelot/config.scm= builds one from a
+first bar's copy, or =scheme/gagn/config.scm= builds one from a
 =(skin ...)= record and =src/document.rs= decodes it with the same rules.
 =src/style.rs= turns it into one stylesheet scoped to the card's window id;
 =src/widgets.rs= can overlay a card's own skin keys on that copy, and
@@ -56,9 +56,9 @@ replaces them.
 
 * The settings language
 
-=scheme/bibelot/config.scm= is the cards' own configuration, and the second
-source of a desktop.  The module exports =bibelot!=, =bibelot-snapshot->alist=,
-=reset-bibelot!=, =skin=, =frost=, =card= and one constructor per kind.  Every
+=scheme/gagn/config.scm= is the cards' own configuration, and the second
+source of a desktop.  The module exports =gagn!=, =gagn-snapshot->alist=,
+=reset-gagn!=, =skin=, =frost=, =card= and one constructor per kind.  Every
 constructor returns a plain alist: a skin keyed like =widgets.json='s =skin=
 object, and card rows keyed like =shell-widgets->alists= wrote them -- =kind=,
 =x=, =y=, =width=, =height=, =monitor=, =size=, =anchor= and =options=.
@@ -78,7 +78,7 @@ that decode without a display.
 
 There is no bus and no shell to send an event, so the two things that used to
 arrive over a socket are local.  =src/control.rs= is a per-user Unix domain
-socket at =$XDG_RUNTIME_DIR/bibelot/control.sock= -- a =0700= directory, a
+socket at =$XDG_RUNTIME_DIR/gagn/control.sock= -- a =0700= directory, a
 =0600= socket, an =SO_PEERCRED= uid check, a stale file taken over and the file
 unlinked when the program exits.  It speaks one line each way:
 
@@ -89,7 +89,7 @@ unlinked when the program exits.  It speaks one line each way:
 <- error <reason>
 #+end_example
 
-The verbs are =toggle=, =show= and =hide=; =bibelot --toggle=, =--show= and
+The verbs are =toggle=, =show= and =hide=; =gagn --toggle=, =--show= and
 =--hide= are the clients, and a verb with nothing running is reported and exits
 non-zero.  The accept loop is a thread of its own and marshals each request onto
 the GLib main loop, where the cards live.  A second program finds the first
@@ -103,14 +103,14 @@ visibility is runtime state, and a save of the file is what replaces it.
 
 * The Scheme theme
 
-=scheme/bibelot/theme.scm= exports =widget-theme=, =configure-widgets!= and
+=scheme/gagn/theme.scm= exports =widget-theme=, =configure-widgets!= and
 =reset-widget-theme!=.  The alist has three keys: =card-padding= and
 =card-gap= in pixels, and =extra-css= for anything the structural rules do not
 name.  The defaults in =src/theme.rs= and the Scheme module are kept together
 by a test.
 
 =src/guile.rs= is the process's one Guile runtime: a host with its own Guile
-loads the module and calls =Theme::from_alist=, and the =bibelot= program uses
-=src/guile.rs= for both this module and =(bibelot config)=.  Guile is global and
+loads the module and calls =Theme::from_alist=, and the =gagn= program uses
+=src/guile.rs= for both this module and =(gagn config)=.  Guile is global and
 thread-affine, so only one runtime can be initialized in a process.  The theme
 and config tests therefore have their own =main= and no libtest harness.

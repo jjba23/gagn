@@ -4,10 +4,10 @@
 
 use std::path::Path;
 
-use bibelot::desktopwidgets::{self, CardSet, FetchError, Health};
-use bibelot::skin::Skin;
-use bibelot::theme::Theme;
-use bibelot::widgets::{Area, FALLBACK_AREA, ModuleSpec, ReminderRow, WidgetConfig};
+use gagn::desktopwidgets::{self, CardSet, FetchError, Health};
+use gagn::skin::Skin;
+use gagn::theme::Theme;
+use gagn::widgets::{Area, FALLBACK_AREA, ModuleSpec, ReminderRow, WidgetConfig};
 
 static THEME: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(Theme::default);
 

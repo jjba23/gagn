@@ -1,4 +1,4 @@
-// bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+// gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 //
 // SPDX-License-Identifier: MIT
 // Copyright © Josep Bigorra <jjbigorra@gmail.com>
@@ -13,13 +13,13 @@
 //! another.
 //!
 //! The other way is the settings file, and it is the ordinary one now: this
-//! module builds the same [`Snapshot`] from the alists `(bibelot config)`
+//! module builds the same [`Snapshot`] from the alists `(gagn config)`
 //! produces ([`from_parts`], [`card_from_alist`], [`skin_from_alist`]); the
 //! cards are the same cards and the material is the same material, whichever
 //! half wrote them.  [`crate::settings`] is the reader of that source.
 //!
 //! The theme is deliberately *not* in either document.  The card's inner rhythm
-//! and its extra stylesheet are the cards' business, and the `(bibelot theme)`
+//! and its extra stylesheet are the cards' business, and the `(gagn theme)`
 //! module belongs to this crate.  [`theme`] reads it the way the library always
 //! has: through one Guile runtime and
 //! [`theme::user_theme_path`](crate::theme::user_theme_path).
@@ -78,7 +78,7 @@ impl std::fmt::Display for DocumentError {
             Self::Read(message) | Self::Malformed(message) => formatter.write_str(message),
             Self::UnsupportedVersion(version) => write!(
                 formatter,
-                "widgets.json version {version} is not supported; this bibelot reads version \
+                "widgets.json version {version} is not supported; this gagn reads version \
                  {SNAPSHOT_VERSION}"
             ),
         }
@@ -150,7 +150,7 @@ pub fn decode(text: &str) -> Result<Snapshot, DocumentError> {
     })
 }
 
-/// The cards' structural theme, read from the user's own `(bibelot theme)`
+/// The cards' structural theme, read from the user's own `(gagn theme)`
 /// module.
 ///
 /// `guile` is the process's one Guile runtime, started by the program because
@@ -168,7 +168,7 @@ pub fn theme(guile: Option<&Guile>) -> Theme {
     match guile.theme(path.as_deref()) {
         Ok(theme) => theme,
         Err(error) => {
-            eprintln!("bibelot: the theme could not be read: {error}; using the built-in theme");
+            eprintln!("gagn: the theme could not be read: {error}; using the built-in theme");
 
             Theme::default()
         }
@@ -189,7 +189,7 @@ pub fn theme(guile: Option<&Guile>) -> Theme {
 pub fn from_parts(cards: Vec<WidgetConfig>, skin: Skin, config: &Path) -> Snapshot {
     Snapshot {
         generation: 0,
-        whelk: format!("bibelot {}", crate::VERSION),
+        whelk: format!("gagn {}", crate::VERSION),
         config: config.display().to_string(),
         cards,
         skin,
@@ -203,7 +203,7 @@ pub fn empty(config: &Path) -> Snapshot {
     from_parts(Vec::new(), Skin::default(), config)
 }
 
-/// One card from the alist `(bibelot config)` writes.
+/// One card from the alist `(gagn config)` writes.
 ///
 /// The keys are the ones `widgets.json` carries -- `kind`, `x`, `y`, `width`,
 /// `height`, `monitor`, `size`, `anchor`, `options` -- because
@@ -213,7 +213,7 @@ pub fn card_from_alist(entries: &[(String, SchemeValue)]) -> Option<WidgetConfig
     WidgetConfig::from_alist(entries)
 }
 
-/// The cards' material, from the alist `(bibelot config)` writes.
+/// The cards' material, from the alist `(gagn config)` writes.
 ///
 /// The rules are the ones the `widgets.json` decoder applies to its skin: a key
 /// the alist does not carry keeps the built-in default, a key written as `#f` is
@@ -241,7 +241,7 @@ pub fn skin_from_alist(entries: &[(String, SchemeValue)]) -> Skin {
     }
 }
 
-/// The frosted-glass finish, from the alist `(bibelot config)` writes.  Every
+/// The frosted-glass finish, from the alist `(gagn config)` writes.  Every
 /// key is a concrete value in the Scheme module, so a key that is missing or
 /// `#f` simply is not painted and the built-in finish stands.
 fn frost_from_alist(entries: &[(String, SchemeValue)]) -> Frost {

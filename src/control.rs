@@ -1,16 +1,16 @@
-// bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+// gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 //
 // SPDX-License-Identifier: MIT
 // Copyright © Josep Bigorra <jjbigorra@gmail.com>
 
-//! The control socket a running bibelot answers on.
+//! The control socket a running gagn answers on.
 //!
 //! There is no shell to say `widgets.toggle` any more, so the cards are hidden
-//! and shown by a signal or by a verb: `bibelot --toggle`, `--show` and
+//! and shown by a signal or by a verb: `gagn --toggle`, `--show` and
 //! `--hide` are what a keybinding or a menu calls, and none of them may rewrite
 //! the user's Scheme file.  The running program therefore listens on a small
 //! Unix domain socket in the session's runtime directory
-//! (`$XDG_RUNTIME_DIR/bibelot/control.sock`) and speaks one line each way:
+//! (`$XDG_RUNTIME_DIR/gagn/control.sock`) and speaks one line each way:
 //!
 //! ```text
 //! -> toggle
@@ -26,7 +26,7 @@
 //! where the cards live.  Nothing about the cards is written back: a toggle is
 //! runtime state, and a save of the settings file replaces it.
 //!
-//! A verb with no bibelot running is an error the caller reports, not a
+//! A verb with no gagn running is an error the caller reports, not a
 //! connection retried: a keybinding that did nothing is worse than one that
 //! says so.
 
@@ -142,7 +142,7 @@ impl Server {
             Err(error) if error.kind() == ErrorKind::AddrInUse => {
                 if UnixStream::connect(&path).is_ok() {
                     return Err(format!(
-                        "another bibelot already owns {}; this one draws its own cards \
+                        "another gagn already owns {}; this one draws its own cards \
                          without a control socket",
                         path.display()
                     ));
@@ -188,16 +188,16 @@ impl Drop for Server {
     }
 }
 
-/// `$XDG_RUNTIME_DIR/bibelot/control.sock`, or a per-user directory under
+/// `$XDG_RUNTIME_DIR/gagn/control.sock`, or a per-user directory under
 /// `TMPDIR` when the session has no runtime directory.
 pub fn socket_path() -> PathBuf {
     runtime_directory().join("control.sock")
 }
 
-/// The directory this user's bibelot keeps its socket in.
+/// The directory this user's gagn keeps its socket in.
 pub fn runtime_directory() -> PathBuf {
     if let Some(directory) = std::env::var_os("XDG_RUNTIME_DIR").filter(|value| !value.is_empty()) {
-        return PathBuf::from(directory).join("bibelot");
+        return PathBuf::from(directory).join("gagn");
     }
 
     let temporary = std::env::var_os("TMPDIR")
@@ -207,10 +207,10 @@ pub fn runtime_directory() -> PathBuf {
     // SAFETY: `geteuid` takes no arguments and cannot fail.
     let uid = unsafe { libc::geteuid() };
 
-    temporary.join(format!("bibelot-{uid}"))
+    temporary.join(format!("gagn-{uid}"))
 }
 
-/// Ask the bibelot that is running to do one thing, and answer what it said.
+/// Ask the running gagn to do one thing, and answer what it said.
 ///
 /// A program that is not there is not an error to hide: the caller reports it
 /// and exits non-zero.
@@ -223,11 +223,11 @@ pub fn ask(verb: Verb) -> Result<String, String> {
 pub fn ask_at(path: &Path, verb: Verb) -> Result<String, String> {
     let mut stream = UnixStream::connect(path).map_err(|error| match error.kind() {
         ErrorKind::NotFound | ErrorKind::ConnectionRefused => format!(
-            "no bibelot is running (no control socket at {}), so there is nothing to {}",
+            "no gagn is running (no control socket at {}), so there is nothing to {}",
             path.display(),
             verb.name()
         ),
-        _ => format!("could not reach bibelot at {}: {error}", path.display()),
+        _ => format!("could not reach gagn at {}: {error}", path.display()),
     })?;
 
     stream
@@ -242,14 +242,14 @@ pub fn ask_at(path: &Path, verb: Verb) -> Result<String, String> {
 
     BufReader::new(stream)
         .read_line(&mut answer)
-        .map_err(|error| format!("bibelot did not answer: {error}"))?;
+        .map_err(|error| format!("gagn did not answer: {error}"))?;
 
     let answer = answer.trim().to_owned();
 
     if let Some(reason) = answer.strip_prefix("error ") {
         Err(reason.to_owned())
     } else if answer.is_empty() {
-        Err("bibelot closed the connection without an answer".to_owned())
+        Err("gagn closed the connection without an answer".to_owned())
     } else {
         Ok(answer)
     }
@@ -297,7 +297,7 @@ where
 
     let text = answer
         .recv_timeout(REPLY_TIMEOUT)
-        .unwrap_or_else(|_| "error bibelot did not answer in time".to_owned());
+        .unwrap_or_else(|_| "error gagn did not answer in time".to_owned());
 
     writeln!(stream, "{text}")
 }
@@ -445,12 +445,12 @@ mod tests {
     }
 
     #[test]
-    fn no_bibelot_running_is_a_clear_error() {
+    fn no_gagn_running_is_a_clear_error() {
         let directory = tempfile::tempdir().expect("a temporary directory");
         let path = directory.path().join("control.sock");
         let error = ask_at(&path, Verb::Toggle).expect_err("nothing is listening");
 
-        assert!(error.contains("no bibelot is running"), "{error}");
+        assert!(error.contains("no gagn is running"), "{error}");
         assert!(error.contains(&path.display().to_string()), "{error}");
         assert!(error.contains("toggle"), "{error}");
 
@@ -462,14 +462,14 @@ mod tests {
         assert!(
             ask_at(&path, Verb::Show)
                 .expect_err("a stale socket is not a running program")
-                .contains("no bibelot is running")
+                .contains("no gagn is running")
         );
     }
 
     #[test]
     fn the_socket_and_its_directory_are_the_users_own() {
         let parent = tempfile::tempdir().expect("a temporary directory");
-        let directory = parent.path().join("bibelot");
+        let directory = parent.path().join("gagn");
         let path = directory.join("control.sock");
         let _server = Server::bind_at(path.clone(), |request| request.answer("ok shown"))
             .expect("the cards listen");
@@ -503,7 +503,7 @@ mod tests {
         let error = Server::bind_at(path.clone(), |request| request.answer("ok hidden"))
             .expect_err("a second program cannot take the socket");
 
-        assert!(error.contains("another bibelot"), "{error}");
+        assert!(error.contains("another gagn"), "{error}");
 
         drop(server);
         assert!(!path.exists(), "the socket is unlinked when it is dropped");

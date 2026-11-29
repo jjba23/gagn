@@ -1,4 +1,4 @@
-;; bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+;; gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 ;;
 ;; SPDX-License-Identifier: MIT
 
@@ -18,10 +18,10 @@
 (define %source-dir
   (dirname (current-filename)))
 
-(define-public bibelot
+(define-public gagn
   (package
-    (name "bibelot")
-    (version "0.4.0")
+    (name "gagn")
+    (version "0.5.0")
     (source
      (local-file %source-dir
                  #:recursive? #t
@@ -42,39 +42,41 @@
          (replace 'install
            (lambda* (#:key outputs #:allow-other-keys)
              (let ((out (assoc-ref outputs "out")))
-               (install-file "target/release/bibelot"
+               (install-file "target/release/gagn"
                              (string-append out "/bin"))
                ;; The program reads both modules at run time: the settings
                ;; language it evaluates for the cards, and the theme it draws
                ;; them with.
-               (install-file "scheme/bibelot/config.scm"
+               (install-file "scheme/gagn/config.scm"
                              (string-append out
-                                            "/share/guile/site/3.0/bibelot"))
-               (install-file "scheme/bibelot/theme.scm"
+                                            "/share/guile/site/3.0/gagn"))
+               (install-file "scheme/gagn/theme.scm"
                              (string-append out
-                                            "/share/guile/site/3.0/bibelot"))
+                                            "/share/guile/site/3.0/gagn"))
                (install-file "README.org"
-                             (string-append out "/share/doc/bibelot"))
+                             (string-append out "/share/doc/gagn"))
                (install-file "NEWS.org"
-                             (string-append out "/share/doc/bibelot"))
+                             (string-append out "/share/doc/gagn"))
+               (install-file "docs/gagn-banner.svg"
+                             (string-append out "/share/doc/gagn/docs"))
                (install-file "docs/widgets.org"
-                             (string-append out "/share/doc/bibelot"))
+                             (string-append out "/share/doc/gagn"))
                (install-file "LICENSE"
-                             (string-append out "/share/licenses/bibelot"))))))))
+                             (string-append out "/share/licenses/gagn"))))))))
     (native-inputs (list guile-3.0 pkg-config))
     (inputs
      (append
       (cargo-inputs-from-lockfile "Cargo.lock")
       (list gtk gtk4-layer-shell guile-3.0 wayland)))
-    (home-page "https://github.com/jjba23/bibelot")
+    (home-page "https://github.com/jjba23/gagn")
     (synopsis "Floating desktop widget cards")
     (description
-     "Bibelot owns the desktop widget catalogue, its readings, placement and
+     "Gagn owns the desktop widget catalogue, its readings, placement and
 state file, the Gtk4 card surfaces, and its own Scheme configuration.  It runs
 as a program of its own: a shell may start it with a snapshot of the cards it
 placed, and a session may start it with nothing at all, in which case it reads
-$XDG_CONFIG_HOME/bibelot/settings.scm with (bibelot config) and draws the cards
+$XDG_CONFIG_HOME/gagn/settings.scm with (gagn config) and draws the cards
 that file describes.")
     (license license:expat)))
 
-bibelot
+gagn

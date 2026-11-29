@@ -1,4 +1,4 @@
-// bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+// gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 //
 // SPDX-License-Identifier: MIT
 // Copyright © Josep Bigorra <jjbigorra@gmail.com>
@@ -339,5 +339,5 @@ fn spawn_process(
 }
 
 fn log(message: &str) {
-    eprintln!("bibelot: command: {message}");
+    eprintln!("gagn: command: {message}");
 }

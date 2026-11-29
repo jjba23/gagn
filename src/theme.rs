@@ -1,10 +1,10 @@
-// bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+// gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 //
 // SPDX-License-Identifier: MIT
 
 //! The cards' structural look, as Scheme hands it over.
 //!
-//! The defaults here are the same values `scheme/bibelot/theme.scm` starts
+//! The defaults here are the same values `scheme/gagn/theme.scm` starts
 //! with.  The palette and material still come from the host's generated skin;
 //! this theme owns the card's own rhythm and a final stylesheet for everything
 //! the named keys do not cover.
@@ -69,7 +69,7 @@ fn pixels(value: i64, minimum: u32, maximum: u32) -> u32 {
     value.clamp(i64::from(minimum), i64::from(maximum)) as u32
 }
 
-/// The directories `(bibelot theme)` and `(bibelot config)` may live in, most
+/// The directories `(gagn theme)` and `(gagn config)` may live in, most
 /// specific first.
 ///
 /// Only paths the user or the installer chose.  A relative directory and an
@@ -80,7 +80,7 @@ fn pixels(value: i64, minimum: u32, maximum: u32) -> u32 {
 pub fn scheme_paths() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
 
-    if let Some(directory) = std::env::var_os("BIBELOT_SCHEME_DIR") {
+    if let Some(directory) = std::env::var_os("GAGN_SCHEME_DIR") {
         candidates.push(PathBuf::from(directory));
     }
 
@@ -109,21 +109,21 @@ pub fn scheme_paths() -> Vec<PathBuf> {
     paths
 }
 
-/// The user's override file: `BIBELOT_THEME` when set, otherwise
-/// `$XDG_CONFIG_HOME/bibelot/theme.scm` (or `~/.config/bibelot/theme.scm`).
+/// The user's override file: `GAGN_THEME` when set, otherwise
+/// `$XDG_CONFIG_HOME/gagn/theme.scm` (or `~/.config/gagn/theme.scm`).
 ///
 /// The path is returned even when the file does not exist if the environment
 /// names it explicitly, so a host can report the mistake.  The default path is
 /// only returned when it is a file.
 pub fn user_theme_path() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("BIBELOT_THEME") {
+    if let Some(path) = std::env::var_os("GAGN_THEME") {
         return Some(PathBuf::from(path));
     }
 
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    let path = base.join("bibelot/theme.scm");
+    let path = base.join("gagn/theme.scm");
 
     path.is_file().then_some(path)
 }

@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- gagn banner artwork.  SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340"
+     viewBox="0 0 1200 340" role="img"
+     aria-labelledby="gagn-banner-title gagn-banner-desc">
+  <title id="gagn-banner-title">gagn — floating desktop widget cards</title>
+  <desc id="gagn-banner-desc">A dark card with the gagn wordmark, the tile mark,
+  and three small floating widget cards: a clock, a set of readings and a
+  note.</desc>
+
+  <defs>
+    <linearGradient id="card" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#1d232d"/>
+      <stop offset="1" stop-color="#0e1116"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#232c3a"/>
+      <stop offset="1" stop-color="#151a22"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8fb4ff"/>
+      <stop offset="1" stop-color="#5b7fd6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.12" cy="0.1" r="0.85">
+      <stop offset="0" stop-color="#7aa2f7" stop-opacity="0.20"/>
+      <stop offset="0.55" stop-color="#7aa2f7" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#7aa2f7" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#ffffff" stroke-opacity="0.035"
+            stroke-width="1"/>
+    </pattern>
+    <filter id="float" x="-30%" y="-30%" width="160%" height="170%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="9" result="blur"/>
+      <feOffset in="blur" dx="0" dy="7" result="drop"/>
+      <feFlood flood-color="#05070a" flood-opacity="0.65" result="ink"/>
+      <feComposite in="ink" in2="drop" operator="in" result="shadow"/>
+      <feMerge>
+        <feMergeNode in="shadow"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- the card the banner is drawn on -->
+  <rect x="0" y="0" width="1200" height="340" rx="26" fill="url(#card)"/>
+  <rect x="0" y="0" width="1200" height="340" rx="26" fill="url(#grid)"/>
+  <rect x="0" y="0" width="1200" height="340" rx="26" fill="url(#glow)"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="338.5" rx="26" fill="none"
+        stroke="#ffffff" stroke-opacity="0.09" stroke-width="1.5"/>
+
+  <!-- the mark: one card, header and two readings -->
+  <g filter="url(#float)">
+    <rect x="72" y="82" width="132" height="132" rx="32" fill="url(#tile)"
+          stroke="#ffffff" stroke-opacity="0.10" stroke-width="1.5"/>
+    <path d="M 72 114 A 32 32 0 0 1 104 82 L 172 82" fill="none"
+          stroke="#ffffff" stroke-opacity="0.14" stroke-width="2"/>
+    <rect x="100" y="108" width="42" height="8" rx="4" fill="#ffffff"
+          fill-opacity="0.26"/>
+    <rect x="100" y="134" width="76" height="11" rx="5.5" fill="url(#accent)"/>
+    <rect x="100" y="158" width="50" height="11" rx="5.5" fill="#7aa2f7"
+          fill-opacity="0.62"/>
+    <circle cx="184" cy="198" r="5" fill="#7aa2f7"/>
+    <circle cx="166" cy="198" r="5" fill="#7aa2f7" fill-opacity="0.35"/>
+  </g>
+
+  <!-- the wordmark -->
+  <text x="238" y="170" fill="#eef2f9"
+        font-family="'DejaVu Serif', Georgia, 'Times New Roman', serif"
+        font-size="112" font-weight="bold" letter-spacing="-3">gagn</text>
+  <text x="242" y="216" fill="#9aa8bf"
+        font-family="'DejaVu Sans', 'Noto Sans', Helvetica, Arial, sans-serif"
+        font-size="24">Useful things, floating on your desktop.</text>
+  <text x="244" y="266" fill="#5f6f88"
+        font-family="'DejaVu Sans Mono', 'Noto Sans Mono', monospace"
+        font-size="17" letter-spacing="2.4">RUST · GTK4 · GNU GUILE SCHEME · MIT</text>
+
+  <!-- the cards it draws: a clock, a few readings, a note -->
+  <g filter="url(#float)" transform="rotate(-2.5 860 132)">
+    <rect x="778" y="66" width="164" height="132" rx="18" fill="url(#tile)"
+          stroke="#ffffff" stroke-opacity="0.10" stroke-width="1.5"/>
+    <circle cx="860" cy="132" r="37" fill="none" stroke="#33405270" stroke-width="3"/>
+    <g stroke="#7aa2f7" stroke-width="4" stroke-linecap="round">
+      <path d="M 860 132 L 860 108"/>
+      <path d="M 860 132 L 877 141"/>
+    </g>
+    <circle cx="860" cy="132" r="3" fill="#eef2f9"/>
+    <g stroke="#7aa2f7" stroke-opacity="0.5" stroke-width="2.6" stroke-linecap="round">
+      <path d="M 860 85 L 860 92"/>
+      <path d="M 860 172 L 860 179"/>
+      <path d="M 813 132 L 820 132"/>
+      <path d="M 900 132 L 907 132"/>
+    </g>
+  </g>
+
+  <g filter="url(#float)" transform="rotate(1.8 1048 118)">
+    <rect x="962" y="58" width="176" height="112" rx="18" fill="url(#tile)"
+          stroke="#ffffff" stroke-opacity="0.10" stroke-width="1.5"/>
+    <rect x="984" y="80" width="58" height="7" rx="3.5" fill="#ffffff" fill-opacity="0.22"/>
+    <rect x="984" y="106" width="114" height="9" rx="4.5" fill="#7aa2f7"/>
+    <rect x="984" y="126" width="76" height="9" rx="4.5" fill="#7aa2f7"
+          fill-opacity="0.65"/>
+    <rect x="984" y="146" width="96" height="9" rx="4.5" fill="#7aa2f7"
+          fill-opacity="0.4"/>
+  </g>
+
+  <g filter="url(#float)" transform="rotate(-1.2 1030 240)">
+    <rect x="932" y="196" width="206" height="88" rx="16" fill="url(#tile)"
+          stroke="#ffffff" stroke-opacity="0.10" stroke-width="1.5"/>
+    <g fill="#ffffff" fill-opacity="0.26">
+      <rect x="954" y="216" width="38" height="7" rx="3.5"/>
+      <rect x="954" y="238" width="146" height="7" rx="3.5"/>
+      <rect x="954" y="256" width="104" height="7" rx="3.5"/>
+    </g>
+    <circle cx="1116" cy="219" r="4" fill="#7aa2f7"/>
+  </g>
+</svg>

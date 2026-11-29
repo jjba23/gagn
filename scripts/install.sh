@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+# gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 #
 # SPDX-License-Identifier: MIT
 #
-# Install the program and the part it loads at run time: the (bibelot config)
-# settings language, the (bibelot theme) module and the documentation.  The Rust
+# Install the program and the part it loads at run time: the (gagn config)
+# settings language, the (gagn theme) module and the documentation.  The Rust
 # library is built by the host from source.
 set -euo pipefail
 unset CDPATH
@@ -18,7 +18,7 @@ Usage: scripts/install.sh [--prefix DIR] [--destdir DIR] [--no-build]
 
   --prefix DIR   install prefix (default: /usr/local)
   --destdir DIR  staging root, as used by package recipes (or $DESTDIR)
-  --no-build     install the target/release/bibelot already built
+  --no-build     install the target/release/gagn already built
 EOF
 }
 
@@ -73,20 +73,23 @@ else
 fi
 
 install -d "$root/bin" "$root/share/guile/site/3.0"
-install -Dm755 "$source_root/target/release/bibelot" "$root/bin/bibelot"
+install -Dm755 "$source_root/target/release/gagn" "$root/bin/gagn"
 # The settings language and the theme are two modules of one directory, so the
-# whole directory is staged: a bibelot that installed one and not the other
+# whole directory is staged: an install that staged one and not the other
 # would draw its cards with the built-in everything.
-cp -R "$source_root/scheme/bibelot" "$root/share/guile/site/3.0/bibelot"
+cp -R "$source_root/scheme/gagn" "$root/share/guile/site/3.0/gagn"
 install -Dm644 "$source_root/README.org" \
-  "$root/share/doc/bibelot/README.org"
+  "$root/share/doc/gagn/README.org"
+# The banner keeps its path, because the README names it relatively.
+install -Dm644 "$source_root/docs/gagn-banner.svg" \
+  "$root/share/doc/gagn/docs/gagn-banner.svg"
 install -Dm644 "$source_root/docs/widgets.org" \
-  "$root/share/doc/bibelot/widgets.org"
+  "$root/share/doc/gagn/widgets.org"
 install -Dm644 "$source_root/NEWS.org" \
-  "$root/share/doc/bibelot/NEWS.org"
+  "$root/share/doc/gagn/NEWS.org"
 install -Dm644 "$source_root/LICENSE" \
-  "$root/share/licenses/bibelot/LICENSE"
+  "$root/share/licenses/gagn/LICENSE"
 
-printf 'installed bibelot to %s/bin/bibelot\n' "$root"
-printf 'installed (bibelot config) and (bibelot theme) to %s\n' \
-  "$root/share/guile/site/3.0/bibelot"
+printf 'installed gagn to %s/bin/gagn\n' "$root"
+printf 'installed (gagn config) and (gagn theme) to %s\n' \
+  "$root/share/guile/site/3.0/gagn"

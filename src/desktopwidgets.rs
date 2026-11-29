@@ -1,4 +1,4 @@
-// bibelot -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
+// gagn -- floating desktop widgets written in Rust, GTK4 and GNU Guile Scheme
 //
 // SPDX-License-Identifier: MIT
 // Copyright © Josep Bigorra <jjbigorra@gmail.com>
@@ -579,10 +579,7 @@ impl Widgets {
 
         for (index, config) in configs.iter().enumerate() {
             if config.kind().is_none() {
-                eprintln!(
-                    "bibelot: unknown desktop widget kind '{}'",
-                    config.spec.kind
-                );
+                eprintln!("gagn: unknown desktop widget kind '{}'", config.spec.kind);
                 continue;
             }
 
@@ -603,7 +600,7 @@ impl Widgets {
         }
 
         if !self.cards.is_empty() {
-            eprintln!("bibelot: {} desktop widget(s) up", self.cards.len());
+            eprintln!("gagn: {} desktop widget(s) up", self.cards.len());
         }
     }
 
@@ -675,7 +672,7 @@ impl Card {
         let widget_id = style::widget_id(&id);
         let window = gtk::ApplicationWindow::builder()
             .application(application)
-            .title("bibelot widget")
+            .title("gagn widget")
             .build();
 
         window.set_widget_name(&widget_id);
@@ -1349,9 +1346,7 @@ fn warn_missing_curl() {
     static WARNED: std::sync::Once = std::sync::Once::new();
 
     WARNED.call_once(|| {
-        eprintln!(
-            "bibelot: weather and stock cards read the network with curl, which is not on PATH"
-        );
+        eprintln!("gagn: weather and stock cards read the network with curl, which is not on PATH");
     });
 }
 
@@ -3560,14 +3555,14 @@ fn open_uri(uri: &str) {
     if let Err(error) =
         gtk::gio::AppInfo::launch_default_for_uri(uri, None::<&gtk::gio::AppLaunchContext>)
     {
-        eprintln!("bibelot: could not open {uri}: {error}");
+        eprintln!("gagn: could not open {uri}: {error}");
     }
 }
 
 fn open_path(path: &Path) {
     match gtk::glib::filename_to_uri(path, None) {
         Ok(uri) => open_uri(&uri),
-        Err(error) => eprintln!("bibelot: could not name {}: {error}", path.display()),
+        Err(error) => eprintln!("gagn: could not name {}: {error}", path.display()),
     }
 }
 
