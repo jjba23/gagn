@@ -16,7 +16,7 @@
 #
 
 Name:           gagn
-Version:        0.5.1
+Version:        0.5.2
 Release:        0
 Summary:        Floating desktop widget cards in Rust, GTK4 and GNU Guile Scheme
 License:        MIT
@@ -91,6 +91,11 @@ scripts/install.sh --prefix /usr --destdir %{buildroot} --no-build
 %{_datadir}/guile/site/3.0/gagn
 
 %changelog
+* Sun Nov 29 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.5.2
+- New upstream release: the packaging fixes the container runs turned up
+- Find the source directory on rpm 4.20 and later, and give %check the source
+  tree's scheme/ directory
+- Name no libraries here: rpm's ELF generator writes the soname requires
 * Sun Nov 29 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.5.1
 - New upstream release: packaging for six distributions
 - packaging/ carries the debhelper source package, the xbps-src template, the
