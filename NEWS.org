@@ -36,7 +36,7 @@ This project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Versioni
 *** Changed
 
 - *The default skin is now a finished material, not a placeholder.*  The
-  defaults are =#161a24=, light =#e9edf7= ink, =#7aa2f7= accent, a
+  defaults are =#161a24=, ink derived from the pane, =#7aa2f7= accent, a
   =rgba(255, 255, 255, 0.09)= hairline, radius 20, opacity 0.92 and modest
   shine, reflection and flare.  Existing files that named their own colours
   keep them; only unnamed keys move to the new defaults.

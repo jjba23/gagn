@@ -4367,3 +4367,22 @@ fn describe_card(card: &gtk::Box, kind: &str, title: &str) {
     card.set_accessible_role(gtk::AccessibleRole::Label);
     card.update_property(&[gtk::accessible::Property::Label(&name)]);
 }
+
+#[cfg(test)]
+mod card_style_tests {
+    use super::CARD_CSS;
+
+    #[test]
+    fn a_rounded_card_has_a_transparent_stage() {
+        assert!(CARD_CSS.contains(".whelk-surface"));
+        assert!(CARD_CSS.contains("background-color: transparent;"));
+    }
+
+    #[test]
+    fn a_level_bar_paints_the_trough_and_both_blocks() {
+        assert!(CARD_CSS.contains(".whelk-widget-battery-level trough"));
+        assert!(CARD_CSS.contains(".whelk-widget-battery-level block.filled"));
+        assert!(CARD_CSS.contains(".whelk-widget-battery-level block.empty"));
+        assert!(CARD_CSS.contains("background-image: none;"));
+    }
+}

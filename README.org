@@ -624,7 +624,7 @@ The finish a card is drawn with; the defaults are the ones
 | =#:highlight= | =0.30=  | the hairline along the top edge                                |
 | =#:shadow=    | =0.35=  | the soft shadow under a floating card                          |
 
-A Wayland client cannot blur what is behind it, so the *blur* is your
+A Wayland client cannot blur what is behind it, so the *backdrop blur* is your
 compositor's job and the *glass* is =gagn='s.  Ask your compositor to blur the
 cards by their layer-shell namespace, =whelk-widget=:
 

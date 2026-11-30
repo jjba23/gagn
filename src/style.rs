@@ -81,7 +81,7 @@ fn append_material(output: &mut String, bar: &Skin, selector: &str, root_class: 
         .as_deref()
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-        .unwrap_or_else(|| automatic_ink(Some(&background)).to_owned());
+        .unwrap_or_else(|| automatic_ink(bar.background.as_deref(), frost).to_owned());
 
     let _ = writeln!(output, "  color: {foreground};");
 
@@ -219,33 +219,32 @@ fn floating(root_class: &str) -> bool {
 /// calculation: the background may be translucent, so the exact backdrop is
 /// unknown.  A dark pane gets the same light ink the built-in material uses;
 /// a light pane gets near-black ink.
-fn automatic_ink(background: Option<&str>) -> &'static str {
+fn automatic_ink(background: Option<&str>, frost: &frost::Frost) -> &'static str {
     const LIGHT_INK: &str = "#e9edf7";
     const DARK_INK: &str = "#11131a";
+    const DARK_PANE: f32 = 0.085;
 
-    let Some(background) = background else {
-        return LIGHT_INK;
-    };
-    // A frost paints `alpha(tint, opacity)` rather than the skin's own colour;
-    // the tint is the pane a reader actually sees.
-    let pane = background
-        .trim()
-        .strip_prefix("alpha(")
-        .and_then(|inner| inner.strip_suffix(')'))
-        .and_then(|inner| inner.rsplit_once(','))
-        .map(|(tint, _)| tint.trim())
-        .unwrap_or(background);
-    let Ok(background) = RGBA::parse(pane) else {
-        return LIGHT_INK;
-    };
-    let luminance =
-        0.2126 * background.red() + 0.7152 * background.green() + 0.0722 * background.blue();
+    let base = background.and_then(luminance).unwrap_or(DARK_PANE);
+    // A frost paints a translucent tint over the skin.  The pane a reader sees
+    // is the composite, not the tint on its own: white at five percent over a
+    // dark card is still a dark card and still wants light ink.
+    let pane = if frost.enabled && !frost.tint.trim().is_empty() {
+        let tint = luminance(&frost.tint).unwrap_or(base);
+        let alpha = frost.opacity.clamp(0.0, 1.0) as f32;
 
-    if luminance > 0.45 {
-        DARK_INK
+        tint * alpha + base * (1.0 - alpha)
     } else {
-        LIGHT_INK
-    }
+        base
+    };
+
+    if pane > 0.45 { DARK_INK } else { LIGHT_INK }
+}
+
+/// The perceptual lightness of a CSS colour, `0..=1`, when it parses.
+fn luminance(color: &str) -> Option<f32> {
+    let color = RGBA::parse(color.trim()).ok()?;
+
+    Some(0.2126 * color.red() + 0.7152 * color.green() + 0.0722 * color.blue())
 }
 
 /// Raise a CSS colour's alpha to `floor`, leaving the colour and everything
@@ -313,11 +312,29 @@ mod tests {
 
     #[test]
     fn a_pane_without_ink_gets_ink_that_contrasts() {
-        assert_eq!(automatic_ink(Some("#161a24")), "#e9edf7");
-        assert_eq!(automatic_ink(Some("#ffffff")), "#11131a");
-        assert_eq!(automatic_ink(Some("#f5f5f5")), "#11131a");
-        assert_eq!(automatic_ink(None), "#e9edf7");
-        assert_eq!(automatic_ink(Some("not-a-colour")), "#e9edf7");
+        let plain = frost::Frost::default();
+
+        assert_eq!(automatic_ink(Some("#161a24"), &plain), "#e9edf7");
+        assert_eq!(automatic_ink(Some("#ffffff"), &plain), "#11131a");
+        assert_eq!(automatic_ink(Some("#f5f5f5"), &plain), "#11131a");
+        assert_eq!(automatic_ink(None, &plain), "#e9edf7");
+        assert_eq!(automatic_ink(Some("not-a-colour"), &plain), "#e9edf7");
+
+        let faint_white = frost::Frost {
+            enabled: true,
+            tint: "#ffffff".to_owned(),
+            opacity: 0.05,
+            ..frost::Frost::default()
+        };
+        assert_eq!(automatic_ink(Some("#161a24"), &faint_white), "#e9edf7");
+
+        let strong_white = frost::Frost {
+            enabled: true,
+            tint: "#ffffff".to_owned(),
+            opacity: 0.85,
+            ..frost::Frost::default()
+        };
+        assert_eq!(automatic_ink(Some("#161a24"), &strong_white), "#11131a");
     }
 
     #[test]
