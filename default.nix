@@ -14,7 +14,7 @@
 
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "gagn";
-  version = "0.5.3";
+  version = "0.5.4";
 
   src = lib.cleanSourceWith {
     src = ./.;
