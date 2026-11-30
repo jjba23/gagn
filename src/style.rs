@@ -81,7 +81,7 @@ fn append_material(output: &mut String, bar: &Skin, selector: &str, root_class: 
         .as_deref()
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-        .unwrap_or_else(|| automatic_ink(bar.background.as_deref()).to_owned());
+        .unwrap_or_else(|| automatic_ink(Some(&background)).to_owned());
 
     let _ = writeln!(output, "  color: {foreground};");
 
@@ -226,7 +226,16 @@ fn automatic_ink(background: Option<&str>) -> &'static str {
     let Some(background) = background else {
         return LIGHT_INK;
     };
-    let Ok(background) = RGBA::parse(background) else {
+    // A frost paints `alpha(tint, opacity)` rather than the skin's own colour;
+    // the tint is the pane a reader actually sees.
+    let pane = background
+        .trim()
+        .strip_prefix("alpha(")
+        .and_then(|inner| inner.strip_suffix(')'))
+        .and_then(|inner| inner.rsplit_once(','))
+        .map(|(tint, _)| tint.trim())
+        .unwrap_or(background);
+    let Ok(background) = RGBA::parse(pane) else {
         return LIGHT_INK;
     };
     let luminance =
@@ -336,5 +345,23 @@ mod tests {
             None,
         );
         assert!(dark.contains("color: #e9edf7;"), "{dark}");
+
+        // The frosted tint wins over the skin colour, so the ink follows it.
+        let frosted = css(
+            "whelk-test",
+            &Skin {
+                background: Some("#161a24".to_owned()),
+                foreground: None,
+                frost: frost::Frost {
+                    enabled: true,
+                    tint: "#f7f7fb".to_owned(),
+                    ..frost::Frost::default()
+                },
+                ..Skin::default()
+            },
+            "whelk-widget-card",
+            None,
+        );
+        assert!(frosted.contains("color: #11131a;"), "{frosted}");
     }
 }

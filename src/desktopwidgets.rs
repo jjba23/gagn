@@ -83,7 +83,6 @@ const CARD_CSS: &str = "
         padding: 0 3px;
     }
     .whelk-widget-menu {
-        color: inherit;
         opacity: 0.50;
         padding: 2px 4px;
         min-width: 20px;
@@ -119,9 +118,6 @@ const CARD_CSS: &str = "
     }
     .whelk-widget-calendar-nav {
         margin-top: 2px;
-    }
-    .whelk-widget-calendar-nav button {
-        color: inherit;
     }
     .whelk-widget-calendar-month {
         font-weight: 700;
@@ -161,16 +157,22 @@ const CARD_CSS: &str = "
         min-height: 8px;
         border-radius: 4px;
         background-color: alpha(currentColor, 0.14);
+        background-image: none;
+        border: none;
     }
-    .whelk-widget-battery-level trough {
+    .whelk-widget-battery-level block.empty {
         min-height: 8px;
         border-radius: 4px;
-        background-color: alpha(currentColor, 0.14);
+        background-color: transparent;
+        background-image: none;
+        border: none;
     }
     .whelk-widget-battery-level block.filled {
         min-height: 8px;
         border-radius: 4px;
         background-color: alpha(currentColor, 0.62);
+        background-image: none;
+        border: none;
     }
     .whelk-widget-card.whelk-widget-battery .whelk-widget-battery-level block.filled {
         background-color: #7ee2a8;
