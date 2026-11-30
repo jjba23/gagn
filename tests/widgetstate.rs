@@ -245,3 +245,83 @@ fn a_missing_state_file_is_the_first_run_not_an_error() {
     assert!(gagn::widgetstate::set(&path, "any", "items", Some("one")));
     assert!(path.is_file());
 }
+
+#[test]
+fn a_widget_can_be_hidden_and_shown_again_in_runtime_state() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("widgets-settings.ini");
+
+    assert!(!gagn::widgetstate::hidden(&path, "clock-1"));
+
+    assert!(gagn::widgetstate::set_hidden(&path, "clock-1", true));
+    assert!(gagn::widgetstate::hidden(&path, "clock-1"));
+    assert!(
+        !gagn::widgetstate::hidden(&path, "weather-1"),
+        "one widget's visibility is not another's"
+    );
+
+    assert!(gagn::widgetstate::set_hidden(&path, "clock-1", false));
+    assert!(!gagn::widgetstate::hidden(&path, "clock-1"));
+}
+
+#[test]
+fn resetting_a_placement_keeps_the_rest_of_a_widgets_state() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("widgets-settings.ini");
+
+    assert!(gagn::widgetstate::save_position_for(
+        &path,
+        "clock-1",
+        Some("DP-1"),
+        400,
+        300
+    ));
+    assert!(gagn::widgetstate::save_position_for(
+        &path,
+        "clock-1",
+        Some("HDMI-1"),
+        900,
+        500
+    ));
+    assert!(gagn::widgetstate::set_hidden(&path, "clock-1", true));
+
+    assert!(gagn::widgetstate::forget_position_for(
+        &path,
+        "clock-1",
+        Some("DP-1")
+    ));
+
+    for monitor in ["DP-1", "HDMI-1"] {
+        assert_eq!(
+            gagn::widgetstate::load_position_for(&path, "clock-1", Some(monitor)),
+            None,
+            "reset forgets the drag on every monitor, not only the current one"
+        );
+    }
+    assert!(
+        gagn::widgetstate::hidden(&path, "clock-1"),
+        "a reset moves the card; it does not put a hidden card back"
+    );
+}
+
+#[test]
+fn showing_every_widget_forgets_hidden_keys_for_cards_that_are_absent() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let path = directory.path().join("widgets-settings.ini");
+
+    assert!(gagn::widgetstate::save_position(&path, "alpha", 10, 20));
+    assert!(gagn::widgetstate::set_hidden(&path, "alpha", true));
+    assert!(gagn::widgetstate::set_hidden(&path, "removed-card", true));
+    assert!(gagn::widgetstate::set_hidden(&path, "beta", true));
+
+    assert_eq!(gagn::widgetstate::clear_hidden(&path), 3);
+
+    for id in ["alpha", "removed-card", "beta"] {
+        assert!(!gagn::widgetstate::hidden(&path, id), "{id} is shown again");
+    }
+    assert_eq!(
+        gagn::widgetstate::load_position(&path, "alpha"),
+        Some((10, 20)),
+        "showing cards does not forget where they are"
+    );
+}

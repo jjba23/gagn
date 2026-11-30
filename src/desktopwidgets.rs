@@ -21,6 +21,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
+use gtk::gio;
+use gtk::gio::prelude::*;
 use gtk::prelude::*;
 use gtk4 as gtk;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -45,23 +47,55 @@ use crate::widgetstate;
 /// come from the generated skin below; these are the pieces that make a card
 /// readable in any theme.
 const CARD_CSS: &str = "
+    /* The window is a transparent stage; the card inside it is the pane.  A
+     * GTK window without this rule paints its theme background in the corners
+     * outside the rounded card. */
+    .whelk-surface {
+        background-color: transparent;
+    }
     .whelk-widget-card {
         padding: 14px;
     }
     .whelk-widget-header {
         margin-bottom: 2px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid alpha(currentColor, 0.08);
     }
     .whelk-widget-glyph {
-        opacity: 0.85;
-        font-size: 15px;
+        color: inherit;
+        opacity: 1;
+        padding: 2px 7px;
+        border-radius: 8px;
+        background-color: alpha(currentColor, 0.12);
+    }
+    .whelk-widget-glyph-mark {
+        font-size: 13px;
+        font-family: \"DejaVu Sans\", \"Noto Sans Symbols 2\", sans-serif;
     }
     .whelk-widget-title {
+        font-size: 13px;
         font-weight: 700;
-        letter-spacing: 0.3px;
+        letter-spacing: 0.7px;
+        opacity: 0.92;
     }
     .whelk-widget-grip {
-        opacity: 0.35;
-        padding: 0 2px;
+        opacity: 0.30;
+        padding: 0 3px;
+    }
+    .whelk-widget-menu {
+        color: inherit;
+        opacity: 0.50;
+        padding: 2px 4px;
+        min-width: 20px;
+        min-height: 20px;
+        border-radius: 7px;
+    }
+    .whelk-widget-menu:hover {
+        opacity: 1;
+        background-color: alpha(currentColor, 0.10);
+    }
+    .whelk-widget-card:hover {
+        border-color: alpha(currentColor, 0.20);
     }
     .whelk-widget-card.dragging .whelk-widget-header {
         opacity: 0.9;
@@ -77,13 +111,17 @@ const CARD_CSS: &str = "
     }
     .whelk-widget-clock-time.digital {
         font-size: 44px;
-        letter-spacing: 1px;
+        font-weight: 600;
+        letter-spacing: -1.5px;
     }
     .whelk-widget-clock-face {
         margin: 4px 0 2px;
     }
     .whelk-widget-calendar-nav {
         margin-top: 2px;
+    }
+    .whelk-widget-calendar-nav button {
+        color: inherit;
     }
     .whelk-widget-calendar-month {
         font-weight: 700;
@@ -98,11 +136,13 @@ const CARD_CSS: &str = "
     }
     .whelk-widget-day.today {
         font-weight: 700;
-        background-color: alpha(currentColor, 0.18);
-        border-radius: 6px;
+        background-color: #b69cff;
+        color: #11131a;
+        border-radius: 8px;
     }
     .whelk-widget-weather-icon {
         font-size: 34px;
+        color: #5bd6e0;
     }
     .whelk-widget-temperature {
         font-size: 30px;
@@ -122,10 +162,27 @@ const CARD_CSS: &str = "
         border-radius: 4px;
         background-color: alpha(currentColor, 0.14);
     }
-    .whelk-widget-battery-level progress {
+    .whelk-widget-battery-level trough {
+        min-height: 8px;
+        border-radius: 4px;
+        background-color: alpha(currentColor, 0.14);
+    }
+    .whelk-widget-battery-level block.filled {
         min-height: 8px;
         border-radius: 4px;
         background-color: alpha(currentColor, 0.62);
+    }
+    .whelk-widget-card.whelk-widget-battery .whelk-widget-battery-level block.filled {
+        background-color: #7ee2a8;
+    }
+    .whelk-widget-card.whelk-widget-battery.warning .whelk-widget-battery-level block.filled {
+        background-color: #ffb340;
+    }
+    .whelk-widget-card.whelk-widget-battery.critical .whelk-widget-battery-level block.filled {
+        background-color: #ff5f56;
+    }
+    .whelk-widget-card.whelk-widget-system .whelk-widget-battery-level block.filled {
+        background-color: #8fe3d3;
     }
     .whelk-widget-note {
         font-size: 13px;
@@ -345,6 +402,26 @@ const CARD_CSS: &str = "
         min-width: 54px;
         min-height: 18px;
     }
+
+    /* Each kind gets one small signature colour.  It is deliberately only the
+     * glyph chip and a few readings: the rest of the card still follows the
+     * user's foreground and skin. */
+    .whelk-widget-card.whelk-widget-clock .whelk-widget-glyph { background-color: alpha(#7aa2f7, 0.18); }
+    .whelk-widget-card.whelk-widget-calendar .whelk-widget-glyph { background-color: alpha(#b69cff, 0.18); }
+    .whelk-widget-card.whelk-widget-weather .whelk-widget-glyph { background-color: alpha(#5bd6e0, 0.18); }
+    .whelk-widget-card.whelk-widget-battery .whelk-widget-glyph { background-color: alpha(#7ee2a8, 0.18); }
+    .whelk-widget-card.whelk-widget-notes .whelk-widget-glyph { background-color: alpha(#ffcf7a, 0.18); }
+    .whelk-widget-card.whelk-widget-reminders .whelk-widget-glyph { background-color: alpha(#ff9d7e, 0.18); }
+    .whelk-widget-card.whelk-widget-world-clock .whelk-widget-glyph { background-color: alpha(#7fc8ff, 0.18); }
+    .whelk-widget-card.whelk-widget-stocks .whelk-widget-glyph { background-color: alpha(#73e0b2, 0.18); }
+    .whelk-widget-card.whelk-widget-now-playing .whelk-widget-glyph { background-color: alpha(#ff9fce, 0.18); }
+    .whelk-widget-card.whelk-widget-visualizer .whelk-widget-glyph { background-color: alpha(#a78bfa, 0.18); }
+    .whelk-widget-card.whelk-widget-media .whelk-widget-glyph { background-color: alpha(#e6a6ff, 0.18); }
+    .whelk-widget-card.whelk-widget-photos .whelk-widget-glyph { background-color: alpha(#ffd166, 0.18); }
+    .whelk-widget-card.whelk-widget-files .whelk-widget-glyph { background-color: alpha(#9cc4ff, 0.18); }
+    .whelk-widget-card.whelk-widget-news .whelk-widget-glyph { background-color: alpha(#ffb86b, 0.18); }
+    .whelk-widget-card.whelk-widget-system .whelk-widget-glyph { background-color: alpha(#8fe3d3, 0.18); }
+    .whelk-widget-card.whelk-widget-custom .whelk-widget-glyph { background-color: alpha(#cbd5e1, 0.18); }
 ";
 
 // ---------------------------------------------------------------------------
@@ -525,7 +602,103 @@ impl Widgets {
         self.visible = visible;
 
         for card in &self.cards {
-            card.window.set_visible(visible);
+            // A widget hidden on its own stays hidden when the desktop is
+            // shown again: the two switches are separate.
+            card.window.set_visible(visible && card.shown.get());
+        }
+    }
+
+    /// What the running cards are, for `gagn --widgets`.
+    pub fn summaries(&self) -> Vec<WidgetSummary> {
+        self.cards
+            .iter()
+            .map(|card| card.summary(self.visible))
+            .collect()
+    }
+
+    /// Show or hide one card, by the id its settings file gave it, and remember
+    /// the choice in the state file.  This is runtime state: the settings file
+    /// still describes the card, and showing it again is one verb.
+    pub fn set_widget_visible(&self, id: &str, visible: bool) -> Result<WidgetSummary, String> {
+        let Some(card) = self.cards.iter().find(|card| card.id == id) else {
+            return Err(self.unknown_widget(id));
+        };
+
+        card.shown.set(visible);
+        card.window.set_visible(self.visible && visible);
+
+        if let Some(path) = self.state_path.as_deref() {
+            widgetstate::set_hidden(path, &card.id, !visible);
+        }
+
+        Ok(card.summary(self.visible))
+    }
+
+    /// Clear every card's own hidden flag and show the desktop.  One verb is
+    /// the way back from any hide, whether it was one card's or the whole
+    /// desktop's.
+    pub fn show_all_widgets(&mut self) -> usize {
+        self.visible = true;
+
+        for card in &self.cards {
+            card.shown.set(true);
+            card.window.set_visible(true);
+        }
+
+        // Clear the whole state file, not only the cards that are up: an id
+        // that is absent today may be back tomorrow, and it must come back
+        // shown.
+        if let Some(path) = self.state_path.as_deref() {
+            widgetstate::clear_hidden(path);
+        }
+
+        self.cards.len()
+    }
+
+    /// Run one card's refresh path: drop its content and timers and read it
+    /// again.  This is what the header menu's `Refresh now` does, for a
+    /// keybinding that would rather not use a mouse.
+    pub fn refresh_widget(&self, id: &str) -> Result<WidgetSummary, String> {
+        let Some(card) = self.cards.iter().find(|card| card.id == id) else {
+            return Err(self.unknown_widget(id));
+        };
+
+        (card.refresh)();
+
+        Ok(card.summary(self.visible))
+    }
+
+    /// Send one card back to the place its settings file gives it and forget
+    /// the drag that moved it.  Hidden cards keep their own visibility.
+    pub fn reset_widget(&self, id: &str) -> Result<WidgetSummary, String> {
+        let Some(card) = self.cards.iter().find(|card| card.id == id) else {
+            return Err(self.unknown_widget(id));
+        };
+
+        reset_card_position(
+            &card.window,
+            &card.config,
+            &card.id,
+            self.state_path.as_deref(),
+            &card.position,
+        );
+
+        Ok(card.summary(self.visible))
+    }
+
+    /// The answer a per-widget verb gets when it names a card this desktop does
+    /// not have, with the ones it does have in the message: a keybinding with a
+    /// stale id is a puzzle otherwise.
+    fn unknown_widget(&self, id: &str) -> String {
+        let names: Vec<&str> = self.cards.iter().map(|card| card.id.as_str()).collect();
+
+        if names.is_empty() {
+            format!("no widget is up, so there is nothing to do to '{id}'")
+        } else {
+            format!(
+                "no widget named '{id}'; the running widgets are {}",
+                names.join(", ")
+            )
         }
     }
 
@@ -577,19 +750,30 @@ impl Widgets {
         self.state_present = state_path.as_deref().is_some_and(Path::exists);
         self.state_path = state_path;
 
-        for (index, config) in configs.iter().enumerate() {
+        // A settings file can name two cards the same thing; only one can own a
+        // state key.  The first keeps its id and the next is suffixed, which is
+        // a warning `--check` reports before it ever costs anybody a position.
+        let ids = widgets::unique_ids(configs);
+
+        for (config, id) in configs.iter().zip(ids) {
             if config.kind().is_none() {
                 eprintln!("gagn: unknown desktop widget kind '{}'", config.spec.kind);
                 continue;
             }
 
+            let hidden = self
+                .state_path
+                .as_deref()
+                .is_some_and(|path| widgetstate::hidden(path, &id));
+
             if let Some(card) = Card::present(
                 application,
                 config,
-                index,
+                id,
                 style,
                 theme,
                 self.state_path.as_deref(),
+                !hidden,
             ) {
                 if !self.visible {
                     card.window.set_visible(false);
@@ -651,28 +835,83 @@ pub fn state_disappeared(previous_present: bool, path: Option<&Path>) -> bool {
     previous_present && path.is_some_and(|path| !path.exists())
 }
 
+/// One running card, as `gagn --widgets` reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WidgetSummary {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    /// Whether the card is on screen: its own visibility, and the whole
+    /// desktop's, are both needed.
+    pub visible: bool,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl WidgetSummary {
+    /// One tab-separated row: `id kind title shown|hidden x,y WxH`.
+    ///
+    /// A title is the user's text, and a tab or a newline in it would split the
+    /// row a script is reading; control characters become spaces.
+    pub fn line(&self) -> String {
+        let title: String = self
+            .title
+            .chars()
+            .map(|character| {
+                if character.is_control() {
+                    ' '
+                } else {
+                    character
+                }
+            })
+            .collect();
+
+        format!(
+            "{}\t{}\t{title}\t{}\t{},{}\t{}x{}",
+            self.id,
+            self.kind,
+            if self.visible { "shown" } else { "hidden" },
+            self.x,
+            self.y,
+            self.width,
+            self.height
+        )
+    }
+}
+
 /// One presented card.  Its content, timer and drag state are owned by the
 /// widgets inside it; this struct is what a rebuild drops.
 struct Card {
     window: gtk::ApplicationWindow,
     css: Option<gtk::CssProvider>,
-    timers: Vec<gtk::glib::SourceId>,
+    config: WidgetConfig,
+    id: String,
+    position: Rc<Cell<(i32, i32)>>,
+    shown: Rc<Cell<bool>>,
+    /// The card's one refresh path, kept so the control socket can run it too.
+    refresh: Rc<dyn Fn()>,
+    timers: Rc<RefCell<Vec<gtk::glib::SourceId>>>,
 }
 
 impl Card {
+    #[allow(clippy::too_many_arguments)]
     fn present(
         application: &gtk::Application,
         config: &WidgetConfig,
-        index: usize,
+        id: String,
         style: &Skin,
         theme: &Theme,
         state_path: Option<&Path>,
+        shown: bool,
     ) -> Option<Self> {
-        let id = config.id(index);
         let widget_id = style::widget_id(&id);
         let window = gtk::ApplicationWindow::builder()
             .application(application)
-            .title("gagn widget")
+            // Decorations are off, but a window manager, a screen reader and a
+            // screenshot still deserve to know which card this is.
+            .title(format!("{} — gagn", config.title()))
             .build();
 
         window.set_widget_name(&widget_id);
@@ -681,6 +920,7 @@ impl Card {
         window.set_resizable(false);
 
         let card = gtk::Box::new(gtk::Orientation::Vertical, theme.card_gap);
+        let shown = Rc::new(Cell::new(shown));
 
         card.add_css_class("whelk-widget-card");
         card.add_css_class(&config.object_class());
@@ -700,9 +940,28 @@ impl Card {
         let connector = configured_connector(config);
         let saved = state_path
             .and_then(|path| widgetstate::load_position_for(path, &id, connector.as_deref()));
-        let position = config.restore_position(saved, current_area(None, &config.monitor));
+        let position = Rc::new(Cell::new(
+            config.restore_position(saved, current_area(None, &config.monitor)),
+        ));
+        let timers = Rc::new(RefCell::new(build_content(
+            &card, config, style, state_path, &id,
+        )));
+        // The one way to refresh a card, shared by its menu item and by the
+        // `refresh-widget` verb.  Building it here means both do exactly the
+        // same thing: drop the content and its timers, keep the header, and
+        // call the kind's builder again.
+        let refresh: Rc<dyn Fn()> = {
+            let card = card.clone();
+            let config = config.clone();
+            let style = style.clone();
+            let state_path = state_path.map(Path::to_path_buf);
+            let id = id.clone();
+            let timers = Rc::clone(&timers);
 
-        let timers = build_content(&card, config, style, state_path, &id);
+            Rc::new(move || {
+                refresh_content(&card, &config, &style, state_path.as_deref(), &id, &timers);
+            })
+        };
 
         // The drag gesture reads the card back off its window, so the tree is
         // in place before the controller is attached.
@@ -715,9 +974,20 @@ impl Card {
                 config,
                 &id,
                 state_path,
-                Rc::new(Cell::new(position)),
+                Rc::clone(&position),
             );
         }
+
+        append_actions_button(&card, config);
+        install_card_actions(
+            &window,
+            config,
+            state_path,
+            &id,
+            Rc::clone(&position),
+            Rc::clone(&shown),
+            Rc::clone(&refresh),
+        );
 
         describe_card(&card, &config.spec.kind, &config.title());
 
@@ -740,7 +1010,7 @@ impl Card {
                 window.set_monitor(Some(&monitor));
             }
 
-            set_position(&window, position.0, position.1);
+            set_position(&window, position.get().0, position.get().1);
         } else {
             // Broadway and a plain X11 test display have no layer shell; a
             // normal window is still a useful smoke test for the tree.
@@ -748,18 +1018,39 @@ impl Card {
         }
 
         window.present();
+        window.set_visible(shown.get());
 
         Some(Self {
             window,
             css: skin,
+            config: config.clone(),
+            id,
+            position,
+            shown,
+            refresh,
             timers,
         })
+    }
+
+    fn summary(&self, desktop_visible: bool) -> WidgetSummary {
+        let (x, y) = self.position.get();
+
+        WidgetSummary {
+            id: self.id.clone(),
+            kind: self.config.spec.kind.clone(),
+            title: self.config.title(),
+            visible: desktop_visible && self.shown.get(),
+            x,
+            y,
+            width: self.config.width,
+            height: self.config.height,
+        }
     }
 }
 
 impl Drop for Card {
     fn drop(&mut self) {
-        for timer in self.timers.drain(..) {
+        for timer in self.timers.borrow_mut().drain(..) {
             sources::remove(timer);
         }
 
@@ -772,6 +1063,175 @@ impl Drop for Card {
         self.window.set_child(None::<&gtk::Widget>);
         self.window.destroy();
     }
+}
+
+// ---------------------------------------------------------------------------
+// A card's own actions
+// ---------------------------------------------------------------------------
+
+/// The "⋮" beside the grip: refresh this card, send it home, or take it off the
+/// desktop without a settings edit.
+///
+/// A card that drew no header has no place for the button, and says so by
+/// naming `#:header? #f`; its verbs are still on the control socket.
+fn append_actions_button(card: &gtk::Box, config: &WidgetConfig) {
+    if !config.spec.boolean("header?").unwrap_or(true) {
+        return;
+    }
+
+    let Some(header) = card.first_child().and_downcast::<gtk::Box>() else {
+        return;
+    };
+    let menu = gio::Menu::new();
+
+    menu.append(Some("Refresh now"), Some("card.refresh"));
+    menu.append(Some("Reset position"), Some("card.reset-position"));
+    menu.append(Some("Hide this widget"), Some("card.hide"));
+
+    let button = gtk::MenuButton::builder()
+        .label("⋮")
+        .tooltip_text("Widget actions")
+        .has_frame(false)
+        .build();
+
+    button.add_css_class("whelk-widget-menu");
+    button.set_menu_model(Some(&menu));
+    header.append(&button);
+}
+
+/// Attach the three per-card actions to the window.
+///
+/// The menu items name them as `card.<action>`, which GTK resolves against the
+/// window's action group.  Every closure holds a weak window, so the card the
+/// actions move is also the card whose window can go away without a cycle.
+fn install_card_actions(
+    window: &gtk::ApplicationWindow,
+    config: &WidgetConfig,
+    state_path: Option<&Path>,
+    id: &str,
+    position: Rc<Cell<(i32, i32)>>,
+    shown: Rc<Cell<bool>>,
+    refresh: Rc<dyn Fn()>,
+) {
+    let actions = gio::SimpleActionGroup::new();
+    let state_path = state_path.map(Path::to_path_buf);
+    let refresh_action = gio::SimpleAction::new("refresh", None);
+    let reset = gio::SimpleAction::new("reset-position", None);
+    let hide = gio::SimpleAction::new("hide", None);
+
+    {
+        let refresh = Rc::clone(&refresh);
+
+        refresh_action.connect_activate(move |_, _| refresh());
+    }
+
+    {
+        let weak_window = window.downgrade();
+        let config = config.clone();
+        let state_path = state_path.clone();
+        let id = id.to_owned();
+        let position = Rc::clone(&position);
+
+        reset.connect_activate(move |_, _| {
+            let Some(window) = weak_window.upgrade() else {
+                return;
+            };
+
+            reset_card_position(&window, &config, &id, state_path.as_deref(), &position);
+        });
+    }
+
+    {
+        let weak_window = window.downgrade();
+        let state_path = state_path.clone();
+        let id = id.to_owned();
+        let shown = Rc::clone(&shown);
+
+        hide.connect_activate(move |_, _| {
+            let Some(window) = weak_window.upgrade() else {
+                return;
+            };
+
+            hide_card(&window, &shown, state_path.as_deref(), &id);
+        });
+    }
+
+    actions.add_action(&refresh_action);
+    actions.add_action(&reset);
+    actions.add_action(&hide);
+    window.insert_action_group("card", Some(&actions));
+}
+
+/// Throw away a card's content and build it again, timers included.
+///
+/// The header stays: it owns the grip and the menu, and rebuilding it under the
+/// pointer would close the menu that asked for the refresh.  Every timer the
+/// old content owned is removed first, so a refresh is one reading rather than
+/// a second timer beside the first.
+fn refresh_content(
+    card: &gtk::Box,
+    config: &WidgetConfig,
+    style: &Skin,
+    state_path: Option<&Path>,
+    id: &str,
+    timers: &Rc<RefCell<Vec<gtk::glib::SourceId>>>,
+) {
+    for timer in timers.borrow_mut().drain(..) {
+        sources::remove(timer);
+    }
+
+    let mut child = card.first_child().and_then(|header| header.next_sibling());
+
+    while let Some(widget) = child {
+        let next = widget.next_sibling();
+
+        card.remove(&widget);
+        child = next;
+    }
+
+    *timers.borrow_mut() = build_content(card, config, style, state_path, id);
+}
+
+/// Send a card back to the place its settings file gives it, and forget the
+/// drag that had moved it.
+fn reset_card_position(
+    window: &gtk::ApplicationWindow,
+    config: &WidgetConfig,
+    id: &str,
+    state_path: Option<&Path>,
+    position: &Rc<Cell<(i32, i32)>>,
+) {
+    let area = current_area(Some(window), &config.monitor);
+    let landing = config.restore_position(None, area);
+
+    set_position(window, landing.0, landing.1);
+    position.set(landing);
+
+    if let Some(path) = state_path {
+        let connector = monitor_key(window, &config.monitor);
+
+        widgetstate::forget_position_for(path, id, connector.as_deref());
+    }
+
+    eprintln!("gagn: '{id}' back at ({}, {})", landing.0, landing.1);
+}
+
+/// Take one card off the desktop and remember that it was this one, not the
+/// whole desktop, that went away.
+fn hide_card(
+    window: &gtk::ApplicationWindow,
+    shown: &Rc<Cell<bool>>,
+    state_path: Option<&Path>,
+    id: &str,
+) {
+    shown.set(false);
+    window.set_visible(false);
+
+    if let Some(path) = state_path {
+        widgetstate::set_hidden(path, id, true);
+    }
+
+    eprintln!("gagn: '{id}' hidden; `gagn --show-widget {id}` puts it back");
 }
 
 // ---------------------------------------------------------------------------
@@ -874,7 +1334,15 @@ fn append_header(card: &gtk::Box, config: &WidgetConfig) {
     row.add_css_class("whelk-widget-header");
 
     if named {
-        row.append(&label(glyph, "whelk-widget-glyph", 0.0));
+        // A box paints the chip and the label draws the mark inside it.  A
+        // padded label alone gives GTK a content box smaller than its glyph and
+        // the mark disappears.
+        let chip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+
+        chip.add_css_class("whelk-widget-glyph");
+        chip.set_valign(gtk::Align::Center);
+        chip.append(&label(glyph, "whelk-widget-glyph-mark", 0.5));
+        row.append(&chip);
         row.append(&label(&config.title(), "whelk-widget-title", 0.0));
     }
 
@@ -1876,13 +2344,15 @@ fn build_weather(card: &gtk::Box, config: &WidgetConfig) -> Vec<gtk::glib::Sourc
     card.append(&forecast);
     card.append(&freshness);
 
+    // A coordinate is often written as a number rather than a string, and the
+    // README's own example does: `#:latitude 52.52`.
     let latitude = config
         .spec
-        .text("latitude")
+        .scalar("latitude")
         .unwrap_or_else(|| "37.7749".to_owned());
     let longitude = config
         .spec
-        .text("longitude")
+        .scalar("longitude")
         .unwrap_or_else(|| "-122.4194".to_owned());
     let imperial = config.spec.text("units").as_deref() == Some("imperial");
     let url = if forecast_days > 0 {
@@ -2571,9 +3041,9 @@ fn build_media(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sour
     let total = label("0:00", "whelk-widget-media-time", 1.0);
     let timeline = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let previous = gtk::Button::with_label("⏮");
-    let play = gtk::Button::with_label("⏯");
-    let next = gtk::Button::with_label("⏭");
+    let previous = gtk::Button::with_label("◀◀");
+    let play = gtk::Button::with_label("▶");
+    let next = gtk::Button::with_label("▶▶");
     let player = label("", "whelk-widget-footnote", 1.0);
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     let text = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -2835,9 +3305,9 @@ fn build_now_playing(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib
     let detail = label("", "whelk-widget-player-detail", 0.0);
     let progress = gtk::ProgressBar::new();
     let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let previous = gtk::Button::with_label("⏮");
-    let play = gtk::Button::with_label("⏯");
-    let next = gtk::Button::with_label("⏭");
+    let previous = gtk::Button::with_label("◀◀");
+    let play = gtk::Button::with_label("▶");
+    let next = gtk::Button::with_label("▶▶");
     let player = label("", "whelk-widget-footnote", 1.0);
 
     title.set_hexpand(true);
@@ -2977,7 +3447,11 @@ fn build_photos(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sou
             .or_else(|| config.spec.text("paths"))
             .unwrap_or_default(),
     );
-    let files = widgets::photo_files(&roots);
+    let limit = config.spec.integer("limit").unwrap_or(60).clamp(1, 200) as usize;
+    let mut files = widgets::photo_files(&roots);
+
+    files.truncate(limit);
+
     let picture = gtk::Picture::new();
     let caption = label("", "whelk-widget-photo-caption", 0.0);
     let count = label("", "whelk-widget-photo-count", 1.0);

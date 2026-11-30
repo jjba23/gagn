@@ -5,7 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use gagn::widgets::{self, Area, ModuleSpec, Reminders, SchemeValue, WidgetConfig, WidgetKind};
+use gagn::widgets::{
+    self, Area, ModuleSpec, Reminders, SchemeValue, WidgetConfig, WidgetKind, unique_ids, widget_id,
+};
 
 fn spec(kind: &str, options: &[(&str, SchemeValue)]) -> ModuleSpec {
     ModuleSpec {
@@ -212,6 +214,13 @@ fn every_done_marker_is_read_and_stripped() {
         widgets::reminder_text("Water the plants"),
         "Water the plants"
     );
+
+    // An open Markdown box is not a tick, but it is still punctuation the card
+    // should hide rather than print in front of the words.
+    for item in ["[ ] Water the plants", "[] Water the plants"] {
+        assert!(!widgets::reminder_done(item), "{item}");
+        assert_eq!(widgets::reminder_text(item), "Water the plants", "{item}");
+    }
 }
 
 #[test]
@@ -1006,4 +1015,126 @@ fn a_calendar_can_number_its_weeks_the_way_iso_does() {
     assert_eq!(grid.weeks[4], 48);
     assert_eq!(grid.weeks[5], 49, "the last row starts on 30 November");
     assert_eq!(widgets::month_grid(2026, 2, (2026, 2, 1)).weeks.len(), 5);
+}
+
+// ---------------------------------------------------------------------------
+// A widget's identity
+// ---------------------------------------------------------------------------
+
+#[test]
+fn an_explicit_id_is_the_cards_identity_whatever_its_index() {
+    let weather = config("weather", &[("id", text("berlin"))]);
+
+    assert_eq!(weather.id(0), "berlin");
+    assert_eq!(
+        weather.id(7),
+        "berlin",
+        "an index is not part of a named card"
+    );
+    assert_eq!(weather.explicit_id().as_deref(), Some("berlin"));
+
+    // A card that names none keeps the kind-and-index identity a state file
+    // written before ids existed already uses.
+    let bare = config("weather", &[]);
+
+    assert_eq!(bare.id(2), "widget-weather-2");
+    assert_eq!(bare.explicit_id(), None);
+}
+
+#[test]
+fn an_id_is_reduced_to_the_characters_a_state_key_can_carry() {
+    assert_eq!(widget_id("berlin"), Some("berlin".to_owned()));
+    assert_eq!(widget_id("my clock"), Some("my-clock".to_owned()));
+    // A `.` or an `@` would split the state file's `id.key` and `id@monitor`
+    // keys, so they are dashes like any other punctuation.
+    assert_eq!(widget_id("a@b.c"), Some("a-b-c".to_owned()));
+    assert_eq!(
+        widget_id("  berlin  "),
+        Some("berlin".to_owned()),
+        "surrounding punctuation is not part of a name"
+    );
+    assert_eq!(widget_id("---"), None);
+    assert_eq!(widget_id(""), None);
+}
+
+#[test]
+fn a_repeated_id_is_made_unique_in_configuration_order() {
+    let cards = vec![
+        config("clock", &[("id", text("home"))]),
+        config("notes", &[("id", text("home"))]),
+        config("weather", &[]),
+        config("calendar", &[("id", text("home"))]),
+    ];
+
+    assert_eq!(
+        unique_ids(&cards),
+        [
+            "home".to_owned(),
+            "home-2".to_owned(),
+            "widget-weather-2".to_owned(),
+            "home-3".to_owned(),
+        ]
+    );
+    assert_eq!(
+        unique_ids(&cards),
+        unique_ids(&cards),
+        "the same configuration gets the same ids on every rebuild"
+    );
+}
+
+#[test]
+fn a_coordinate_written_as_a_number_reads_as_the_text_a_url_needs() {
+    let weather = spec(
+        "weather",
+        &[
+            ("latitude", SchemeValue::Number(52.52)),
+            ("longitude", SchemeValue::Integer(13)),
+        ],
+    );
+
+    assert_eq!(weather.scalar("latitude"), Some("52.52".to_owned()));
+    assert_eq!(weather.scalar("longitude"), Some("13".to_owned()));
+    assert_eq!(weather.scalar("location"), None);
+    assert_eq!(
+        spec("weather", &[("latitude", SchemeValue::Bool(true))]).scalar("latitude"),
+        None,
+        "a switch is not a coordinate"
+    );
+}
+
+#[test]
+fn a_placement_the_decoder_fell_back_from_is_remembered_for_check() {
+    let card = gagn::widgets::WidgetConfig::from_alist(&[
+        ("kind".to_owned(), SchemeValue::Symbol("clock".to_owned())),
+        ("x".to_owned(), SchemeValue::Text("up".to_owned())),
+        ("y".to_owned(), SchemeValue::Integer(-4)),
+        ("width".to_owned(), SchemeValue::Integer(20)),
+        (
+            "anchor".to_owned(),
+            SchemeValue::Symbol("top-rigth".to_owned()),
+        ),
+        ("size".to_owned(), SchemeValue::Symbol("huge".to_owned())),
+    ])
+    .expect("a card with a kind decodes");
+
+    let keys: Vec<&str> = card.notes.iter().map(|note| note.key).collect();
+
+    assert!(keys.contains(&"x"), "{keys:?}");
+    assert!(keys.contains(&"y"), "{keys:?}");
+    assert!(keys.contains(&"width"), "{keys:?}");
+    assert!(keys.contains(&"anchor"), "{keys:?}");
+    assert!(keys.contains(&"size"), "{keys:?}");
+    assert_eq!((card.x, card.y), (48, 0));
+    assert_eq!(card.width, 100);
+}
+
+#[test]
+fn an_empty_options_list_is_not_a_placement_mistake() {
+    let card = gagn::widgets::WidgetConfig::from_alist(&[
+        ("kind".to_owned(), SchemeValue::Symbol("clock".to_owned())),
+        ("options".to_owned(), SchemeValue::List(Vec::new())),
+    ])
+    .expect("a clock with no options decodes");
+
+    assert!(card.notes.is_empty(), "{:?}", card.notes);
 }

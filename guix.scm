@@ -21,7 +21,7 @@
 (define-public gagn
   (package
     (name "gagn")
-    (version "0.5.4")
+    (version "0.6.0")
     (source
      (local-file %source-dir
                  #:recursive? #t
@@ -58,6 +58,8 @@
                (install-file "NEWS.org"
                              (string-append out "/share/doc/gagn"))
                (install-file "docs/gagn-banner.svg"
+                             (string-append out "/share/doc/gagn/docs"))
+               (install-file "docs/desktop.png"
                              (string-append out "/share/doc/gagn/docs"))
                (install-file "docs/widgets.org"
                              (string-append out "/share/doc/gagn"))

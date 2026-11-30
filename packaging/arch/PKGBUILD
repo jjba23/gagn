@@ -4,7 +4,7 @@
 
 # Maintainer: Josep Bigorra <jjbigorra@gmail.com>
 pkgname=gagn
-pkgver=0.5.4
+pkgver=0.6.0
 pkgrel=1
 pkgdesc="Floating desktop widget cards in Rust, GTK4 and GNU Guile Scheme"
 arch=('x86_64' 'aarch64')
@@ -38,7 +38,7 @@ source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # A tarball cannot carry the checksum of itself: run `updpkgsums' in this
 # directory once the release that ships this PKGBUILD is tagged, and commit what
 # it writes.  SKIP is a placeholder until then, not a policy.
-sha256sums=('139840ac5886747a99942943f1864889b63a8afe56d3dd62de9f822e24408c6f')
+sha256sums=('SKIP')
 
 build() {
   cd "$srcdir/$pkgname-$pkgver"

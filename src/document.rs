@@ -38,7 +38,8 @@ use crate::json::Json;
 use crate::skin::Skin;
 use crate::theme::{Theme, user_theme_path};
 use crate::widgets::{
-    Anchor, DEFAULT_X, DEFAULT_Y, ModuleSpec, SchemeValue, SizeFamily, WidgetConfig,
+    Anchor, DEFAULT_X, DEFAULT_Y, MIN_SIZE, ModuleSpec, SchemeValue, SizeFamily, WidgetConfig,
+    WidgetNote,
 };
 
 /// The only snapshot version this program reads.  A different one is a
@@ -59,6 +60,43 @@ pub struct Snapshot {
     pub config: String,
     pub cards: Vec<WidgetConfig>,
     pub skin: Skin,
+    /// What the decoder could not use as written.  A widget that silently
+    /// disappears is the hardest configuration mistake to find, so the decoder
+    /// keeps the reason and `--check` prints it.  A dropped card is an error:
+    /// the desktop the file asked for is not the desktop that is drawn.
+    pub notes: Vec<SnapshotNote>,
+}
+
+/// One decoding diagnostic, with the severity `--check` needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnapshotNote {
+    pub message: String,
+    pub error: bool,
+}
+
+impl SnapshotNote {
+    pub fn warning(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            error: false,
+        }
+    }
+
+    pub fn error(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            error: true,
+        }
+    }
+
+    /// One line, as `--check` prints it.
+    pub fn line(&self) -> String {
+        format!(
+            "{}: {}",
+            if self.error { "error" } else { "warning" },
+            self.message
+        )
+    }
 }
 
 /// Why a snapshot was refused.
@@ -131,6 +169,49 @@ pub fn decode(text: &str) -> Result<Snapshot, DocumentError> {
         return Err(DocumentError::UnsupportedVersion(version.render()));
     }
 
+    let mut notes = Vec::new();
+    let mut cards = Vec::new();
+    let cards_node = root.get("cards");
+    let rows = cards_node.and_then(Json::array);
+
+    if cards_node.is_some() && rows.is_none() && !matches!(cards_node, Some(Json::Null)) {
+        notes.push(SnapshotNote::error(
+            "cards wants an array; the desktop is empty",
+        ));
+    }
+
+    for (index, row) in rows.unwrap_or(&[]).iter().enumerate() {
+        match card(row) {
+            Some(card) => cards.push(card),
+            None => notes.push(SnapshotNote::error(format!(
+                "cards[{index}] has no kind and was left out of the desktop"
+            ))),
+        }
+    }
+
+    // A `widgets.json` skin is the same material as a Scheme one.  The values
+    // go through the same checker, so a wrong shape or a bad colour in either
+    // source is reported, not silently left out only in one of them.
+    let skin = match root.get("skin") {
+        Some(node @ Json::Object(entries)) => {
+            let values: Vec<(String, SchemeValue)> = entries
+                .iter()
+                .map(|(key, value)| (key.clone(), scheme_value(value)))
+                .collect();
+
+            notes.extend(skin_notes(&values).into_iter().map(SnapshotNote::warning));
+            skin(node)
+        }
+        Some(Json::Null) | None => Skin::default(),
+        Some(_) => {
+            notes.push(SnapshotNote::error(
+                "skin wants an object of material keys; the built-in skin is used",
+            ));
+
+            Skin::default()
+        }
+    };
+
     Ok(Snapshot {
         generation: root
             .get("generation")
@@ -139,14 +220,9 @@ pub fn decode(text: &str) -> Result<Snapshot, DocumentError> {
             .unwrap_or(0),
         whelk: root.get_str("whelk").unwrap_or_default().to_owned(),
         config: root.get_str("config").unwrap_or_default().to_owned(),
-        cards: root
-            .get("cards")
-            .and_then(Json::array)
-            .unwrap_or_default()
-            .iter()
-            .filter_map(card)
-            .collect(),
-        skin: root.get("skin").map(skin).unwrap_or_default(),
+        cards,
+        skin,
+        notes,
     })
 }
 
@@ -186,13 +262,19 @@ pub fn theme(guile: Option<&Guile>) -> Theme {
 /// shell and no file format: the generation is always 0, because there is no
 /// shell generation to speak of and every read is the current one, and the
 /// program named as the writer is this one.
-pub fn from_parts(cards: Vec<WidgetConfig>, skin: Skin, config: &Path) -> Snapshot {
+pub fn from_parts(
+    cards: Vec<WidgetConfig>,
+    skin: Skin,
+    config: &Path,
+    notes: Vec<SnapshotNote>,
+) -> Snapshot {
     Snapshot {
         generation: 0,
         whelk: format!("gagn {}", crate::VERSION),
         config: config.display().to_string(),
         cards,
         skin,
+        notes,
     }
 }
 
@@ -200,7 +282,7 @@ pub fn from_parts(cards: Vec<WidgetConfig>, skin: Skin, config: &Path) -> Snapsh
 /// material.  A card program started by the session before its settings file
 /// exists still has a program to watch that file with.
 pub fn empty(config: &Path) -> Snapshot {
-    from_parts(Vec::new(), Skin::default(), config)
+    from_parts(Vec::new(), Skin::default(), config, Vec::new())
 }
 
 /// One card from the alist `(gagn config)` writes.
@@ -238,6 +320,128 @@ pub fn skin_from_alist(entries: &[(String, SchemeValue)]) -> Skin {
         frost: alist_of(entries, "frost")
             .map(frost_from_alist)
             .unwrap_or(default.frost),
+    }
+}
+
+/// What a skin alist says that this reader cannot use as written.
+///
+/// The skin decoder is deliberately forgiving: one bad colour must not cost a
+/// desktop its cards.  Forgiving is not silent, though -- `--check` prints
+/// these, so a typo in `(gagn config)` is findable without reading the
+/// stylesheet as a detective.
+pub fn skin_notes(entries: &[(String, SchemeValue)]) -> Vec<String> {
+    let mut notes = Vec::new();
+
+    for (key, value) in entries {
+        match key.as_str() {
+            "foreground" | "background" | "accent" | "border_color" => match value {
+                SchemeValue::Text(text) | SchemeValue::Symbol(text) if text.trim().is_empty() => {
+                    notes.push(format!("skin {key} is empty; that colour is left out"));
+                }
+                SchemeValue::Text(text) | SchemeValue::Symbol(text) => {
+                    if gtk4::gdk::RGBA::parse(text).is_err() {
+                        notes.push(format!(
+                            "skin {key} '{text}' is not a CSS colour; that colour is left out"
+                        ));
+                    }
+                }
+                SchemeValue::Bool(false) | SchemeValue::Other => {}
+                _ => notes.push(format!(
+                    "skin {key} wants a CSS colour string; that colour is left out"
+                )),
+            },
+            "font" | "font_size" => match value {
+                SchemeValue::Text(text) | SchemeValue::Symbol(text) if text.is_empty() => {}
+                SchemeValue::Text(_) | SchemeValue::Symbol(_) | SchemeValue::Bool(false)
+                | SchemeValue::Other => {}
+                _ => notes.push(format!("skin {key} wants text; the built-in font is used")),
+            },
+            "radius" | "blur" => match value {
+                SchemeValue::Bool(false) | SchemeValue::Other => {}
+                _ => match whole_number(value) {
+                    Some(number) if number < 0 => notes.push(format!(
+                        "skin {key} is negative; the stylesheet may refuse it"
+                    )),
+                    Some(_) => {}
+                    None => notes.push(format!("skin {key} wants a whole number")),
+                },
+            },
+            "opacity" | "shine" | "reflection" | "flare" => match value {
+                SchemeValue::Bool(false) | SchemeValue::Other => {}
+                _ => match finite_number(value) {
+                    Some(number) if !(0.0..=1.0).contains(&number) => notes.push(format!(
+                        "skin {key} is outside 0..1 and is used as written; the stylesheet clamps it"
+                    )),
+                    Some(_) => {}
+                    None => notes.push(format!("skin {key} wants a number between 0 and 1")),
+                },
+            },
+            "frost" => match value {
+                SchemeValue::Alist(fields) => notes.extend(frost_notes(fields)),
+                SchemeValue::Bool(false) | SchemeValue::Other => {}
+                _ => notes.push("skin frost wants an alist".to_owned()),
+            },
+            _ => notes.push(format!("skin key '{key}' is not one this build knows")),
+        }
+    }
+
+    notes
+}
+
+fn frost_notes(entries: &[(String, SchemeValue)]) -> Vec<String> {
+    let mut notes = Vec::new();
+
+    for (key, value) in entries {
+        match key.as_str() {
+            "enabled" => {
+                if !matches!(value, SchemeValue::Bool(_) | SchemeValue::Other) {
+                    notes.push("skin frost enabled wants #t or #f".to_owned());
+                }
+            }
+            "tint" => match value {
+                SchemeValue::Text(text) | SchemeValue::Symbol(text) if text.is_empty() => {}
+                SchemeValue::Text(text) | SchemeValue::Symbol(text) => {
+                    if gtk4::gdk::RGBA::parse(text).is_err() {
+                        notes.push(format!(
+                            "skin frost tint '{text}' is not a CSS colour; the built-in tint is used"
+                        ));
+                    }
+                }
+                SchemeValue::Bool(false) | SchemeValue::Other => {}
+                _ => notes.push("skin frost tint wants a CSS colour string".to_owned()),
+            },
+            "opacity" | "warmth" | "grain" | "highlight" | "shadow" => match value {
+                SchemeValue::Bool(false) | SchemeValue::Other => {}
+                _ => match finite_number(value) {
+                    Some(number) if !(0.0..=1.0).contains(&number) => notes.push(format!(
+                        "skin frost {key} is outside 0..1 and is used as written"
+                    )),
+                    Some(_) => {}
+                    None => notes.push(format!("skin frost {key} wants a number between 0 and 1")),
+                },
+            },
+            _ => notes.push(format!(
+                "skin frost key '{key}' is not one this build knows"
+            )),
+        }
+    }
+
+    notes
+}
+
+fn whole_number(value: &SchemeValue) -> Option<i64> {
+    match value {
+        SchemeValue::Integer(value) => Some(*value),
+        SchemeValue::Number(value) if value.is_finite() => Some(*value as i64),
+        _ => None,
+    }
+}
+
+fn finite_number(value: &SchemeValue) -> Option<f64> {
+    match value {
+        SchemeValue::Integer(value) => Some(*value as f64),
+        SchemeValue::Number(value) if value.is_finite() => Some(*value),
+        _ => None,
     }
 }
 
@@ -331,30 +535,137 @@ fn alist_number(entries: &[(String, SchemeValue)], key: &str) -> Option<f64> {
 fn card(value: &Json) -> Option<WidgetConfig> {
     let spec = value.get("spec")?;
     let kind = spec.get_str("kind").filter(|kind| !kind.is_empty())?;
+    let mut notes = Vec::new();
+
+    let options = match spec.get("options") {
+        None | Some(Json::Null) => BTreeMap::new(),
+        Some(node) if node.object().is_some() => options(node),
+        Some(_) => {
+            notes.push(WidgetNote {
+                key: "options",
+                message: "options wants an object; the kind's defaults are used".to_owned(),
+            });
+
+            BTreeMap::new()
+        }
+    };
+    let x = placement_integer(value, "x", Some(DEFAULT_X), &mut notes).unwrap_or(DEFAULT_X);
+    let y = placement_integer(value, "y", Some(DEFAULT_Y), &mut notes).unwrap_or(DEFAULT_Y);
+    let width = placement_integer(value, "width", None, &mut notes);
+    let height = placement_integer(value, "height", None, &mut notes);
+    let monitor = match value.get("monitor") {
+        None | Some(Json::Null) => "default".to_owned(),
+        Some(node) => match node.as_str() {
+            Some(monitor) => monitor.to_owned(),
+            None => {
+                notes.push(WidgetNote {
+                    key: "monitor",
+                    message: "monitor wants a connector name; the default output is used"
+                        .to_owned(),
+                });
+
+                "default".to_owned()
+            }
+        },
+    };
     let mut card = WidgetConfig::new(
         ModuleSpec {
             kind: kind.to_owned(),
-            options: spec.get("options").map(options).unwrap_or_default(),
+            options,
         },
-        integer(value, "x").unwrap_or(DEFAULT_X),
-        integer(value, "y").unwrap_or(DEFAULT_Y),
-        integer(value, "width"),
-        integer(value, "height"),
-        value.get_str("monitor").unwrap_or("default"),
+        x,
+        y,
+        width,
+        height,
+        &monitor,
     );
+
+    if x < 0 {
+        notes.push(WidgetNote {
+            key: "x",
+            message: "x is negative; the card starts at 0".to_owned(),
+        });
+    }
+    if y < 0 {
+        notes.push(WidgetNote {
+            key: "y",
+            message: "y is negative; the card starts at 0".to_owned(),
+        });
+    }
+    if width.is_some_and(|width| width < MIN_SIZE) {
+        notes.push(WidgetNote {
+            key: "width",
+            message: format!("width is smaller than {MIN_SIZE}; the card is {MIN_SIZE} wide"),
+        });
+    }
+    if height.is_some_and(|height| height < MIN_SIZE) {
+        notes.push(WidgetNote {
+            key: "height",
+            message: format!("height is smaller than {MIN_SIZE}; the card is {MIN_SIZE} tall"),
+        });
+    }
 
     // The snapshot carries a size the shell already resolved, so the family is
     // placed on the card as a label rather than allowed to overrule the pixels.
-    card.size = value
-        .get_str("size")
-        .and_then(SizeFamily::from_name)
-        .unwrap_or_default();
-    card.anchor = value
-        .get_str("anchor")
-        .and_then(Anchor::from_name)
-        .unwrap_or_default();
+    card.size = match value.get("size") {
+        None | Some(Json::Null) => SizeFamily::Medium,
+        Some(node) => match node.as_str().and_then(SizeFamily::from_name) {
+            Some(size) => size,
+            None => {
+                notes.push(WidgetNote {
+                    key: "size",
+                    message: "size is not a family; medium is used (small, medium or large)"
+                        .to_owned(),
+                });
+
+                SizeFamily::Medium
+            }
+        },
+    };
+    card.anchor = match value.get("anchor") {
+        None | Some(Json::Null) => Anchor::TopLeft,
+        Some(node) => match node.as_str().and_then(Anchor::from_name) {
+            Some(anchor) => anchor,
+            None => {
+                notes.push(WidgetNote {
+                    key: "anchor",
+                    message: "anchor is not an edge; top-left is used (top-left, top, \
+                              top-right, left, center, right, bottom-left, bottom, bottom-right)"
+                        .to_owned(),
+                });
+
+                Anchor::TopLeft
+            }
+        },
+    };
+    card.notes = notes;
 
     Some(card)
+}
+
+/// A JSON placement integer, with a note when the key is present but not a
+/// whole number.  The reader falls back rather than refusing the card; the
+/// fallback is what `--check` needs to see.
+fn placement_integer(
+    value: &Json,
+    key: &'static str,
+    fallback: Option<i32>,
+    notes: &mut Vec<WidgetNote>,
+) -> Option<i32> {
+    match value.get(key) {
+        None | Some(Json::Null) => fallback,
+        Some(node) => match node.as_i64() {
+            Some(number) => Some(number.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32),
+            None => {
+                notes.push(WidgetNote {
+                    key,
+                    message: format!("{key} wants a whole number; the default is used"),
+                });
+
+                fallback
+            }
+        },
+    }
 }
 
 /// A card's options, keyed the way the card readers look them up.
@@ -639,6 +950,95 @@ mod tests {
     }
 
     #[test]
+    fn a_json_shape_the_shell_never_writes_is_an_error() {
+        let snapshot = decode(r#"{"version": 1, "cards": "nope", "skin": "nope"}"#)
+            .expect("the document decodes into an empty desktop");
+
+        assert!(snapshot.cards.is_empty());
+        assert_eq!(snapshot.notes.len(), 2, "{:?}", snapshot.notes);
+        assert!(snapshot.notes.iter().all(|note| note.error));
+        assert!(
+            snapshot
+                .notes
+                .iter()
+                .any(|note| note.message.contains("cards"))
+        );
+        assert!(
+            snapshot
+                .notes
+                .iter()
+                .any(|note| note.message.contains("skin"))
+        );
+
+        // A null skin is a shell that named no material, not a wrong shape.
+        let snapshot = decode(r#"{"version": 1, "skin": null}"#).expect("a document with no skin");
+        assert!(snapshot.notes.is_empty(), "{:?}", snapshot.notes);
+    }
+
+    #[test]
+    fn a_json_fallback_keeps_what_check_needs_to_see() {
+        let document = r#"{
+            "version": 1,
+            "cards": [{
+                "spec": {"kind": "clock", "options": "not an object"},
+                "x": "up", "y": -4, "width": 20,
+                "monitor": 7, "size": "huge", "anchor": "top-rigth"
+            }],
+            "skin": {"background": "not-a-colour", "opacity": 2}
+        }"#;
+        let snapshot = decode(document).expect("the card still decodes");
+
+        let keys: Vec<&str> = snapshot.cards[0]
+            .notes
+            .iter()
+            .map(|note| note.key)
+            .collect();
+
+        for key in ["x", "y", "width", "monitor", "size", "anchor", "options"] {
+            assert!(keys.contains(&key), "{key} is reported in {keys:?}");
+        }
+
+        assert_eq!((snapshot.cards[0].x, snapshot.cards[0].y), (48, 0));
+        assert_eq!(snapshot.cards[0].width, 100);
+        assert!(
+            snapshot
+                .notes
+                .iter()
+                .any(|note| note.message.contains("not a CSS colour")),
+            "{:?}",
+            snapshot.notes
+        );
+    }
+
+    #[test]
+    fn a_skin_value_the_decoder_cannot_use_is_reported() {
+        let notes = skin_notes(&[
+            (
+                "background".to_owned(),
+                SchemeValue::Text("not-a-colour".to_owned()),
+            ),
+            ("foreground".to_owned(), SchemeValue::Integer(7)),
+            ("opacity".to_owned(), SchemeValue::Number(2.0)),
+            ("radius".to_owned(), SchemeValue::Integer(-2)),
+            ("vibrancy".to_owned(), SchemeValue::Number(0.5)),
+            (
+                "frost".to_owned(),
+                SchemeValue::Alist(vec![(
+                    "tint".to_owned(),
+                    SchemeValue::Text("also-not-a-colour".to_owned()),
+                )]),
+            ),
+        ]);
+
+        assert!(notes.iter().any(|note| note.contains("not a CSS colour")));
+        assert!(notes.iter().any(|note| note.contains("foreground wants")));
+        assert!(notes.iter().any(|note| note.contains("outside 0..1")));
+        assert!(notes.iter().any(|note| note.contains("negative")));
+        assert!(notes.iter().any(|note| note.contains("vibrancy")));
+        assert!(notes.iter().any(|note| note.contains("frost tint")));
+    }
+
+    #[test]
     fn keys_this_program_does_not_know_are_ignored() {
         let document = r#"{
             "version": 1, "generation": 7, "whelk": "0.60.0", "config": "s.scm",
@@ -677,6 +1077,13 @@ mod tests {
 
         assert_eq!(snapshot.cards.len(), 1);
         assert_eq!(snapshot.cards[0].spec.kind, "clock");
+        assert_eq!(
+            snapshot.notes.len(),
+            2,
+            "each dropped row is reported, not silently skipped"
+        );
+        assert!(snapshot.notes[0].message.contains("cards[0]"));
+        assert!(snapshot.notes[0].error);
         // A card that named no geometry gets the defaults rather than a zero
         // width nobody could drag.
         assert_eq!(

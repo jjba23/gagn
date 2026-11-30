@@ -10,19 +10,22 @@ both it and the alists =(gagn config)= returns into the same cards.
 
 * The data and the cards
 
-=src/widgets.rs= owns everything about a card that does not need a display: the
-sixteen kinds and their standard sizes, position/size/monitor defaults and
-clamps, the mouse vocabulary and per-kind refresh cadence, the reminders model
-whose done flags are runtime state, world-clock city parsing, the
-Open-Meteo/Yahoo/RSS-Atom answer decoding, the calendar's Monday-first month
-grid and ISO week numbers, a note's file-or-text rule, the photo folder walk,
-the recent-documents XBEL reader, the system's =/proc= readers, the stock
-sparkline arithmetic and the drag/placement arithmetic.
+=src/widgets.rs= owns everything about a card that does not need a display:
+position/size/monitor defaults and clamps, a card's id, the mouse vocabulary,
+the reminders model whose done flags are runtime state, world-clock city
+parsing, the Open-Meteo/Yahoo/RSS-Atom answer decoding, the calendar's
+Monday-first month grid and ISO week numbers, a note's file-or-text rule, the
+photo folder walk, the recent-documents XBEL reader, the system's =/proc=
+readers, the stock sparkline arithmetic and the drag/placement arithmetic.
 
 =src/widgetstate.rs= is the =widgets-<settings-stem>.ini= file the cards write
 and read, so a drag is remembered across restarts.  Positions are stored per
-monitor with a monitor-less fallback; the file is clamped into whatever screen
-is left when a connector disappears.
+monitor with a monitor-less fallback, under the card's id; the file is clamped
+into whatever screen is left when a connector disappears.  The same file's
+=state= group holds the small pieces a drag is not: a reminder list's ticks and
+a card's own =hidden= flag.  =forget_position_for= is the reset a card's menu
+offers, and deleting the file is the documented way to send every card home and
+show every one of them again.
 
 =src/desktopwidgets.rs= draws the cards: one bottom-layer surface per configured
 widget, anchored at its saved or configured place, skinned from the =Skin= it
@@ -32,6 +35,56 @@ asynchronous request at a time; a card that goes away drops its timer, its skin
 and its surface, and an answer that arrives late paints nothing.  The manager
 is rebuilt when the configuration, the material or the outputs changed, and
 otherwise keeps the cards it has.
+
+Each card's header also carries a =⋮= menu with three actions on the window's
+=card= action group: =refresh= tears down the content and every timer it owns
+and calls the kind's builder again, keeping the header the menu lives in;
+=reset-position= forgets the saved drag and puts the card back at the place the
+settings file gives it; =hide= takes this one card off the desktop and records
+that in the state file.  The refresh is built once in =Card::present= and
+shared with =Widgets::refresh_widget=, so the menu and =--refresh-widget= cannot
+drift; =Widgets::reset_widget= is the menu's reset for the control socket.  A
+card's own visibility and the desktop's are separate switches: showing the
+desktop does not show a card that was hidden on its own, and
+=Widgets::set_widget_visible= is the one way to change that.  The manager's
+=summaries= are what =gagn --widgets= prints, one tab-separated row per card.
+
+* The catalogue
+
+=src/catalogue.rs= is the one table of widget kinds.  A =KindInfo= carries the
+kind, its name and aliases, title, glyph, standard size, refresh cadence, a
+one-sentence description and the options it reads; an =OptionSpec= carries a
+key, its type (text, text or number, whole number, number, switch or a fixed
+set of choices), its default, an inclusive range when the card clamps it, and a
+sentence of documentation.  =WidgetKind='s =name=, =default_title=, =glyph=,
+=standard_size= and =interval= all read the table, so a kind is described once.
+
+=COMMON_OPTIONS= is what every card reads (=id=, =title=, =tooltip=, =css=,
+=interval=, =header?=, =transparent?=, the mouse commands and the per-card skin
+keys); each kind's own slice is layered on top.  =catalogue::check= walks a
+decoded desktop against it and returns =Issue=s: an unknown kind or a repeated
+id is an error, while an unknown option, a value of the wrong type, a choice
+outside its set and a number the card would clamp are warnings.  Suggestions
+are edit-distance near misses, which is what catches =show-second?= for
+=show-seconds?=.  The same table is =gagn --list-widgets=, =gagn
+--describe-widget= and the formatter behind =gagn --check=, so a kind's
+documentation, its defaults and its validation have one home.
+
+The decoder is forgiving on purpose: one bad colour must not cost a desktop its
+cards.  Forgiving is not silent.  =WidgetConfig::notes= keeps a placement value
+the reader had to fall back from (a bad =anchor=, =size=, coordinate, width or
+monitor), and =Snapshot.notes= keeps the skin values and dropped rows from the
+source as a whole, with a severity.  =--check= prints both, so the same
+placement check runs whether the cards came from Scheme or from a
+=widgets.json= snapshot, and a row that cannot become a card is an error
+rather than a clean bill of health.  =document::skin_notes= does the same for
+the global skin, including its =frost= alist.
+
+A card's id is part of that contract.  =WidgetConfig::id= is the =#:id= a
+settings file named, sanitised to the characters a GKeyFile key can carry
+(letters, digits, =-= and =_=), or =widget-<kind>-<index>= when it named none.
+=unique_ids= suffixes a repeat (=home=, =home-2=) so two cards cannot share one
+state key; =--check= calls the repeat an error before it ever costs a position.
 
 * The readers
 
@@ -61,7 +114,9 @@ source of a desktop.  The module exports =gagn!=, =gagn-snapshot->alist=,
 =reset-gagn!=, =skin=, =frost=, =card= and one constructor per kind.  Every
 constructor returns a plain alist: a skin keyed like =widgets.json='s =skin=
 object, and card rows keyed like =shell-widgets->alists= wrote them -- =kind=,
-=x=, =y=, =width=, =height=, =monitor=, =size=, =anchor= and =options=.
+=x=, =y=, =width=, =height=, =monitor=, =size=, =anchor= and =options=.  The
+one option the engine itself reads out of =options= is =id=; everything else
+belongs to the kind, and =catalogue.rs= is the list of what each kind reads.
 
 =src/settings.rs= decides where the file is and what its load path is;
 =src/guile.rs= evaluates it and walks the result into Rust data, with a bound on
@@ -89,17 +144,29 @@ unlinked when the program exits.  It speaks one line each way:
 <- error <reason>
 #+end_example
 
-The verbs are =toggle=, =show= and =hide=; =gagn --toggle=, =--show= and
-=--hide= are the clients, and a verb with nothing running is reported and exits
-non-zero.  The accept loop is a thread of its own and marshals each request onto
-the GLib main loop, where the cards live.  A second program finds the first
-one's socket and says so, and keeps drawing its own cards.
+The verbs are =toggle=, =show=, =hide=, =widgets=, =show-widget <id>=,
+=hide-widget <id>=, =refresh-widget <id>=, =reset-widget <id>= and
+=show-all-widgets=; =gagn --toggle=, =--show=, =--hide=, =--widgets=,
+=--show-widget=, =--hide-widget=, =--refresh-widget=, =--reset-widget= and
+=--show-all-widgets= are the clients, and a verb with nothing running is
+reported and exits non-zero.  =refresh-widget= runs the
+same closure the card's =Refresh now= menu item does; =reset-widget= is the
+menu's =Reset position=.  =widgets= is the one listing: a status
+line =ok N= and one tab-separated row per card (=id=, kind, title, shown or
+hidden, position, size), which the client reads to the end of the connection.
+The accept loop is a thread of its own and marshals each request onto the GLib
+main loop, where the cards live.  A second program finds the first one's socket
+and says so, and keeps drawing its own cards.
 
 =SIGUSR1= flips the cards and =SIGTERM=/=SIGINT= end the program, which exits 0.
 The three signals are blocked in every thread and waited for on one thread,
 which marshals onto the main loop the same way the socket does: nothing runs in
-a signal's own context.  Neither a verb nor a signal touches the settings file;
-visibility is runtime state, and a save of the file is what replaces it.
+a signal's own context.  Neither a verb nor a signal touches the settings file.
+A desktop-wide toggle, show or hide is runtime state only, and a restart or a
+settings save resets it.  A per-widget hide is the card's own state, so it is
+written to the state file beside its position; =show-widget= clears that one,
+and =show-all-widgets= clears every card's own hide and shows the desktop, so
+one verb is the way back from either kind of hide.
 
 * The Scheme theme
 

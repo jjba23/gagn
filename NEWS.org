@@ -7,7 +7,152 @@ All notable changes to gagn, the project formerly known as bibelot. Changes are 
 
 This project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
-*[Unreleased]
+* v0.6.0 (2026-11-30)
+
+** A calmer card, with light that reads
+
+*** Added
+
+- *A finished default material.*  The built-in pane is now a dark blue surface
+  with light ink, a 20 px radius, a hairline border, a soft shadow, a top
+  highlight and a low wash of the accent colour.  A configuration that names
+  nothing gets a card that looks deliberate instead of a flat rectangle, and a
+  file that names one skin key still changes only that key.
+
+- *Headers with a visual anchor.*  Each card's glyph sits in a small tinted
+  chip, the title is tighter and a hairline separates the header from the
+  reading.  Each of the sixteen kinds has one signature colour on its chip,
+  and the calendar, battery and system readings carry it where they have a
+  control of their own; the rest of the card still follows the skin.
+
+- *Hover and menu feedback.*  The menu button gains a rounded background under
+  the pointer and a card's border warms when the pointer is over it.  The
+  calendar's today pill, battery fill and system bars now use the kind's
+  signature colour rather than an inherited grey.
+
+- *A desktop screenshot in the README.*  Six cards over a quiet wallpaper, with
+  the photo card showing a real image rather than an empty frame.
+
+*** Changed
+
+- *The default skin is now a finished material, not a placeholder.*  The
+  defaults are =#161a24=, light =#e9edf7= ink, =#7aa2f7= accent, a
+  =rgba(255, 255, 255, 0.09)= hairline, radius 20, opacity 0.92 and modest
+  shine, reflection and flare.  Existing files that named their own colours
+  keep them; only unnamed keys move to the new defaults.
+
+- *A card window is named after its card.*  The window title is
+  ="<title> — gagn"=, so a window manager, a screen reader and a screenshot can
+  tell the clock from the calendar even though the decorations stay off.
+
+*** Fixed
+
+- *Cards are readable under a light GTK theme.*  The built-in material is dark,
+  and a skin that names no foreground now gets ink derived from its pane:
+  light ink on a dark card, near-black ink on a light one.  The header buttons
+  inherit that ink instead of the theme's document colour.
+
+- *The transparent corners stay transparent.*  The window behind a rounded card
+  no longer paints the theme's background in the four corners, which showed as
+  pale arcs on X11 and in screenshots.
+
+- *Header and playback symbols have a font that carries them.*  The default
+  font had no glyph for several catalogue marks; the chip now asks for DejaVu
+  Sans with a symbols fallback, and the now-playing controls use the widely
+  available =◀◀=, =▶= and =▶▶= instead of three missing media code points.
+
+- *An open Markdown task box is no longer printed.*  =reminders= strips both
+  =[x]= and =[ ]= markers, but only =[x]= counts as done.
+
+** A widget catalogue, and widgets you can name
+
+*** Added
+
+- *The catalogue is the one table.*  =src/catalogue.rs= describes every kind
+  once: its name, aliases, title, glyph, standard size, cadence, a sentence of
+  documentation and the options it reads, each with a type, a default, a range
+  when the card clamps it and a sentence of its own.  =WidgetKind='s title,
+  glyph, size and cadence now read that table instead of four separate match
+  arms, and the descriptions cannot drift from the sizes because there is one
+  list.
+
+- *=gagn --list-widgets= and =gagn --describe-widget KIND=.*  The catalogue as
+  a table, and one kind with every option it reads and every common option the
+  cards share.  Neither needs a display, a settings file or Guile.
+
+- *=gagn --check=.*  A settings file measured against the catalogue without a
+  compositor.  An unknown kind or two cards sharing one id is an error and
+  exits non-zero; a typo in an option, a value of the wrong type, a choice
+  outside its set and a number the card would clamp are warnings, named with
+  the option the file probably meant (=show-second?= suggests
+  =show-seconds?=).
+
+- *Stable widget ids.*  A card can name =#:id=, and its saved position, its
+  reminder ticks and its own visibility are keyed by that name rather than by
+  its index in the list.  Adding a card above another no longer moves the
+  second one's state.  An id is reduced to the characters a GKeyFile key can
+  carry, and =unique_ids= suffixes a repeat (=home=, =home-2=) so two cards
+  cannot share one key.
+
+- *Per-widget control.*  The control socket answers =widgets=,
+  =show-widget <id>=, =hide-widget <id>=, =refresh-widget <id>= and
+  =reset-widget <id>= and =show-all-widgets=; the clients are =gagn --widgets=,
+  =--show-widget ID=, =--hide-widget ID=, =--refresh-widget ID=,
+  =--reset-widget ID= and =--show-all-widgets=.
+  =--widgets= prints one tab-separated row per card: id, kind, title, shown or
+  hidden, position and size.  A card hidden this way stays hidden across
+  restarts until it is shown again, until =--show-all-widgets= clears every
+  card's own hide and shows the desktop, or until the state file is deleted.
+  Refresh and reset run the same code paths as the card's own menu items.
+
+- *A checker that sees the whole card.*  =--check= now also reports placement
+  values the decoder had to fall back from (a mistyped anchor or size, a
+  non-numeric or negative coordinate, a width under the minimum), skin keys and
+  colours GTK cannot use, and widget rows that were dropped for having no kind.
+  The same checks run for a =widgets.json= snapshot as for a Scheme settings
+  file, and a dropped row or a skin that is not an alist is an error.  A
+  =widgets.json= whose =cards= or =skin= has the wrong shape is an error too,
+  and the header names the snapshot path even when the file carries none.  A
+  zero-card desktop (=(gagn!)= or an empty =#:widgets=) is valid, not a
+  mistake.  A custom card's interval below five seconds is reported at zero and
+  below too, where it is also clamped.  A named =--config= or =--settings= file
+  that does not exist is an error instead of a clean bill of health.
+
+- *The kind table tells the whole cadence.*  A note's file-driven 30-second
+  refresh and a custom card's five-second floor are in =--list-widgets= too, not
+  only in =--describe-widget=.
+
+- *A complete way back from hiding.*  =--show-all-widgets= clears every saved
+  =hidden= key, including one for a card that is not part of the current
+  desktop, and shows the desktop again.
+
+- *A card menu.*  The =⋮= in a card's header opens =Refresh now=, =Reset
+  position= and =Hide this widget=.  Refresh drops the content and every timer
+  it owns and builds the kind again, keeping the header open under the pointer;
+  Reset forgets the saved drag and returns the card to its settings position.
+  The refresh closure is built once and shared with =--refresh-widget=, so a
+  keybinding and the menu cannot behave differently.
+
+*** Changed
+
+- =--print-cards= names each card's id (=card 0: clock (widget-clock-0) ...=),
+  because that id is what the per-widget verbs take.
+- An unknown option is still ignored so an older gagn can read a newer file,
+  but =--check= now says which key it did not understand.
+- =--show-widget= and =--hide-widget= print =gagn: widget 'ID' shown=, not a
+  line about the whole card set.
+
+*** Fixed
+
+- *Weather coordinates written as numbers are used.*  The README's own example
+  writes =#:latitude 52.52=, and the card was silently falling back to San
+  Francisco because only a string was read.  Coordinates now accept either.
+- *A photo card honours =#:limit=.*  The README documented it and the card did
+  not read it; it now gathers at most that many pictures.
+- *A files card accepts =#:file=.*  It always did, and now the catalogue and the
+  README say so.
+
+* Earlier releases
 
 ** v0.5.4 (2026-11-30)
 

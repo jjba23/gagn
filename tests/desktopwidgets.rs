@@ -360,3 +360,38 @@ fn an_ordinary_failed_read_keeps_the_old_wording() {
         assert_eq!(hint, "", "a network failure has no advice to give");
     }
 }
+
+#[test]
+fn a_live_widget_is_one_row_of_the_widgets_table() {
+    let summary = desktopwidgets::WidgetSummary {
+        id: "clock-1".to_owned(),
+        kind: "clock".to_owned(),
+        title: "Clock".to_owned(),
+        visible: true,
+        x: 40,
+        y: 64,
+        width: 220,
+        height: 240,
+    };
+
+    assert_eq!(
+        summary.line(),
+        "clock-1\tclock\tClock\tshown\t40,64\t220x240"
+    );
+
+    let hidden = desktopwidgets::WidgetSummary {
+        visible: false,
+        ..summary.clone()
+    };
+
+    assert!(hidden.line().contains("\thidden\t"), "{}", hidden.line());
+
+    // A title is user text; a tab in it may not split the table a script reads.
+    let noisy = desktopwidgets::WidgetSummary {
+        title: "Clock\twith\na newline".to_owned(),
+        ..summary
+    };
+
+    assert_eq!(noisy.line().split('\t').count(), 6, "{}", noisy.line());
+    assert!(noisy.line().contains("Clock with a newline"));
+}

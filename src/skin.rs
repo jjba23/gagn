@@ -31,16 +31,20 @@ pub struct Skin {
 impl Default for Skin {
     fn default() -> Self {
         Self {
+            // No ink is named here: the stylesheet picks light ink for this
+            // dark pane, and dark ink for a settings file that asks for a
+            // light pane.  Naming a colour here would make a light skin
+            // unreadable unless the file named two keys.
             foreground: None,
-            background: Some("#181b22".to_owned()),
-            accent: None,
-            border_color: None,
-            radius: 12,
-            opacity: 0.94,
-            blur: 0,
-            shine: 0.0,
-            reflection: 0.0,
-            flare: 0.0,
+            background: Some("#161a24".to_owned()),
+            accent: Some("#7aa2f7".to_owned()),
+            border_color: Some("rgba(255, 255, 255, 0.09)".to_owned()),
+            radius: 20,
+            opacity: 0.92,
+            blur: 20,
+            shine: 0.30,
+            reflection: 0.10,
+            flare: 0.40,
             font: None,
             font_size: None,
             frost: Frost::default(),

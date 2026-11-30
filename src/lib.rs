@@ -29,13 +29,16 @@
 //! The cards themselves are configurable from Scheme too.  [`settings`] reads
 //! the user's own `settings.scm` through that same runtime, `(gagn config)`
 //! builds the alists, and the result is the same [`document::Snapshot`] a
-//! snapshot file decodes into.
+//! snapshot file decodes into.  [`catalogue`] is what every kind is and which
+//! options it reads; the CLI's listing, its descriptions and its checks all
+//! come from that one table.
 
 /// The version this build reports, which is also what a configuration read
 /// from Scheme is labelled with.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod batterybar;
+pub mod catalogue;
 pub mod command;
 pub mod control;
 pub mod cpubar;
@@ -56,7 +59,8 @@ pub mod visualizer;
 pub mod widgets;
 pub mod widgetstate;
 
-pub use desktopwidgets::Widgets;
+pub use catalogue::KindInfo;
+pub use desktopwidgets::{WidgetSummary, Widgets};
 pub use skin::Skin;
 pub use theme::Theme;
 pub use widgets::{WidgetConfig, WidgetKind};

@@ -85,18 +85,66 @@ pub fn read(guile: &Guile, config: &Path) -> Result<Snapshot, String> {
 /// leaves it out rather than drawing an empty one, which is the same rule the
 /// `widgets.json` decoder follows.
 fn snapshot(entries: &[(String, Scheme)], config: &Path) -> Snapshot {
-    let cards = match value_of(entries, "widgets") {
-        Some(Scheme::List(rows)) => rows.iter().filter_map(card).collect(),
+    let mut notes = Vec::new();
+    let widgets = value_of(entries, "widgets");
+    // An empty list can arrive as `Other`: Guile's end-of-list marker and its
+    // null are not the same SCM value through every bridge call.  It means the
+    // same zero cards, so it is not an error.
+    if let Some(value) = widgets
+        && !matches!(value, Scheme::List(_) | Scheme::Other)
+    {
+        notes.push(document::SnapshotNote::error(
+            "widgets wants a list of cards; the desktop is empty",
+        ));
+    }
+
+    let cards = match widgets {
+        Some(Scheme::List(rows)) => rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| {
+                let card = card(row);
+
+                if card.is_none() {
+                    notes.push(match row {
+                        Scheme::Alist(_) => document::SnapshotNote::error(format!(
+                            "widgets[{index}] has no kind and was left out of the desktop"
+                        )),
+                        _ => document::SnapshotNote::error(format!(
+                            "widgets[{index}] is not an alist and was left out of the desktop"
+                        )),
+                    });
+                }
+
+                card
+            })
+            .collect(),
         _ => Vec::new(),
     };
     let skin = match value_of(entries, "skin") {
-        Some(Scheme::Alist(entries)) => document::skin_from_alist(&options(entries)),
+        Some(Scheme::Alist(entries)) => {
+            let options = options(entries);
+
+            notes.extend(
+                document::skin_notes(&options)
+                    .into_iter()
+                    .map(document::SnapshotNote::warning),
+            );
+            document::skin_from_alist(&options)
+        }
         // A configuration that named no material at all is the built-in one;
         // a skin written as `#f` is the same thing said out loud.
-        _ => Skin::default(),
+        Some(Scheme::Bool(false)) | None => Skin::default(),
+        Some(_) => {
+            notes.push(document::SnapshotNote::error(
+                "skin wants an alist of material keys; the built-in skin is used",
+            ));
+
+            Skin::default()
+        }
     };
 
-    document::from_parts(cards, skin, config)
+    document::from_parts(cards, skin, config, notes)
 }
 
 /// One card row, in the option types the card readers use.

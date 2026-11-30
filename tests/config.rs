@@ -63,6 +63,7 @@ fn a_full_configuration_is_the_cards_and_the_skin(guile: &Guile, directory: &Pat
                 #:monitor "default"
                 #:size 'medium
                 #:anchor 'top-left
+                #:id "berlin"
                 #:latitude 52.52
                 #:longitude 13.4
                 #:forecast-days 3
@@ -92,6 +93,10 @@ fn a_full_configuration_is_the_cards_and_the_skin(guile: &Guile, directory: &Pat
     assert_eq!(weather.monitor, "default");
     assert_eq!(weather.size, SizeFamily::Medium);
     assert_eq!(weather.anchor, Anchor::TopLeft);
+    // `#:id` gives the card an identity that survives another card being
+    // added above it; without one the kind and index are the identity.
+    assert_eq!(weather.id(0), "berlin");
+    assert_eq!(weather.id(9), "berlin");
 
     // Every option keeps the type the settings file gave it.
     assert_eq!(
@@ -164,10 +169,10 @@ fn a_full_configuration_is_the_cards_and_the_skin(guile: &Guile, directory: &Pat
     assert!(skin.frost.enabled);
     assert_eq!(skin.frost.tint, "#101418");
     assert_eq!(skin.frost.opacity, 0.5);
-    // A colour nobody named stays unnamed, which is not the same as naming the
-    // default one.
+    // The skin names no foreground, so the stylesheet derives one from the
+    // pane; the hairline is now part of the built-in material.
     assert_eq!(skin.foreground, None);
-    assert_eq!(skin.border_color, None);
+    assert_eq!(skin.border_color, Skin::default().border_color);
     assert_eq!(skin.blur, Skin::default().blur);
 }
 
@@ -342,6 +347,69 @@ fn every_kind_has_a_constructor(guile: &Guile, directory: &Path) {
     }
 }
 
+/// A value the decoder had to fall back from is kept for `--check`: a typo in
+/// placement must not be a silent move.
+fn placement_and_skin_mistakes_are_reported(guile: &Guile, directory: &Path) {
+    let path = write(
+        directory,
+        "mistakes.scm",
+        r#"
+(use-modules (gagn config))
+(gagn!
+ #:skin (skin #:background "not-a-colour" #:opacity 2)
+ #:widgets (list (clock #:anchor 'top-rigth #:size 'huge
+                       #:x "up" #:y -5 #:width 20)))
+"#,
+    );
+    let snapshot = settings::read(guile, &path).expect("the desktop still decodes");
+
+    assert_eq!(snapshot.cards.len(), 1);
+
+    let keys: Vec<&str> = snapshot.cards[0]
+        .notes
+        .iter()
+        .map(|note| note.key)
+        .collect();
+
+    assert!(keys.contains(&"anchor"), "{keys:?}");
+    assert!(keys.contains(&"size"), "{keys:?}");
+    assert!(keys.contains(&"x"), "{keys:?}");
+    assert!(keys.contains(&"y"), "{keys:?}");
+    assert!(keys.contains(&"width"), "{keys:?}");
+
+    assert!(
+        snapshot
+            .notes
+            .iter()
+            .any(|note| note.message.contains("background")
+                && note.message.contains("not a CSS colour")),
+        "{:?}",
+        snapshot.notes
+    );
+    assert!(
+        snapshot
+            .notes
+            .iter()
+            .any(|note| note.message.contains("opacity") && note.message.contains("outside 0..1")),
+        "{:?}",
+        snapshot.notes
+    );
+}
+
+/// A desktop with no cards is a desktop, not a mistake.
+fn an_empty_desktop_is_valid(guile: &Guile, directory: &Path) {
+    for body in [
+        "(use-modules (gagn config)) (gagn!)",
+        "(use-modules (gagn config)) (gagn! #:widgets '())",
+    ] {
+        let path = write(directory, "empty.scm", body);
+        let snapshot = settings::read(guile, &path).expect("an empty desktop reads");
+
+        assert!(snapshot.cards.is_empty());
+        assert!(snapshot.notes.is_empty(), "{:?}", snapshot.notes);
+    }
+}
+
 fn main() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let guile = Guile::init(&settings::scheme_paths()).expect("Guile starts");
@@ -351,6 +419,8 @@ fn main() {
     a_file_that_raises_is_refused(&guile, directory.path());
     a_key_the_language_does_not_know_is_ignored(&guile, directory.path());
     every_kind_has_a_constructor(&guile, directory.path());
+    placement_and_skin_mistakes_are_reported(&guile, directory.path());
+    an_empty_desktop_is_valid(&guile, directory.path());
 
     println!("gagn config: ok");
 }

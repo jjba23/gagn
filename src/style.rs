@@ -72,9 +72,18 @@ fn append_material(output: &mut String, bar: &Skin, selector: &str, root_class: 
 
     let _ = writeln!(output, "{selector} {{");
 
-    if let Some(foreground) = bar.foreground.as_deref().filter(|value| !value.is_empty()) {
-        let _ = writeln!(output, "  color: {foreground};");
-    }
+    // A card that names no ink still has to be readable.  Derive the ink from
+    // the pane: light on a dark card, dark on a light one.  The old default
+    // simply inherited the desktop theme, which painted dark document text on
+    // the dark pane.
+    let foreground = bar
+        .foreground
+        .as_deref()
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| automatic_ink(bar.background.as_deref()).to_owned());
+
+    let _ = writeln!(output, "  color: {foreground};");
 
     if configured_background || has_frosted_background {
         let _ = writeln!(output, "  background-color: {background};");
@@ -105,6 +114,16 @@ fn append_material(output: &mut String, bar: &Skin, selector: &str, root_class: 
 
     append_shadow(output, bar, frost);
     output.push_str("}\n");
+
+    // A GtkButton carries the theme's own ink, even when it sits on a card the
+    // skin has painted dark.  Flat buttons are most of a card's controls: the
+    // header menu, the calendar arrows and every reminder row.  Give their
+    // labels the card's ink explicitly; `color: inherit` alone loses to the
+    // theme's button rule inside those internal labels.
+    let _ = writeln!(
+        output,
+        "{selector} button,\n{selector} button label {{\n  color: {foreground};\n}}"
+    );
 }
 
 fn append_effects(output: &mut String, bar: &Skin, frost: &frost::Frost) {
@@ -159,6 +178,13 @@ fn append_shadow(output: &mut String, bar: &Skin, frost: &frost::Frost) {
 
     if bar.blur > 0 {
         parts.push(format!("0 4px {}px rgba(0, 0, 0, 0.30)", bar.blur));
+        // The surface ends at the card edge, so an outer shadow is clipped by
+        // the window.  The inset half is what actually gives a card its depth
+        // on screen; keep the outer rule for hosts that give the surface room.
+        parts.push(format!(
+            "inset 0 0 {}px rgba(0, 0, 0, 0.16)",
+            bar.blur.min(32)
+        ));
     }
 
     if let Some(shadow) = frost.drop_shadow() {
@@ -185,6 +211,32 @@ fn floating(root_class: &str) -> bool {
             | "whelk-wallpaper-menu"
             | "settings-page"
     )
+}
+
+/// The ink to use when a skin names no foreground.
+///
+/// This is deliberately a coarse luminance test, not a full contrast-ratio
+/// calculation: the background may be translucent, so the exact backdrop is
+/// unknown.  A dark pane gets the same light ink the built-in material uses;
+/// a light pane gets near-black ink.
+fn automatic_ink(background: Option<&str>) -> &'static str {
+    const LIGHT_INK: &str = "#e9edf7";
+    const DARK_INK: &str = "#11131a";
+
+    let Some(background) = background else {
+        return LIGHT_INK;
+    };
+    let Ok(background) = RGBA::parse(background) else {
+        return LIGHT_INK;
+    };
+    let luminance =
+        0.2126 * background.red() + 0.7152 * background.green() + 0.0722 * background.blue();
+
+    if luminance > 0.45 {
+        DARK_INK
+    } else {
+        LIGHT_INK
+    }
 }
 
 /// Raise a CSS colour's alpha to `floor`, leaving the colour and everything
@@ -243,5 +295,46 @@ fn css_color(rgba: RGBA) -> String {
         format!("rgb({red}, {green}, {blue})")
     } else {
         format!("rgba({red}, {green}, {blue}, {:.3})", rgba.alpha())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pane_without_ink_gets_ink_that_contrasts() {
+        assert_eq!(automatic_ink(Some("#161a24")), "#e9edf7");
+        assert_eq!(automatic_ink(Some("#ffffff")), "#11131a");
+        assert_eq!(automatic_ink(Some("#f5f5f5")), "#11131a");
+        assert_eq!(automatic_ink(None), "#e9edf7");
+        assert_eq!(automatic_ink(Some("not-a-colour")), "#e9edf7");
+    }
+
+    #[test]
+    fn generated_css_uses_automatic_ink() {
+        let light = css(
+            "whelk-test",
+            &Skin {
+                background: Some("#ffffff".to_owned()),
+                foreground: None,
+                ..Skin::default()
+            },
+            "whelk-widget-card",
+            None,
+        );
+        assert!(light.contains("color: #11131a;"), "{light}");
+
+        let dark = css(
+            "whelk-test",
+            &Skin {
+                background: Some("#161a24".to_owned()),
+                foreground: None,
+                ..Skin::default()
+            },
+            "whelk-widget-card",
+            None,
+        );
+        assert!(dark.contains("color: #e9edf7;"), "{dark}");
     }
 }

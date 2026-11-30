@@ -105,9 +105,12 @@ install -Dm755 "$binary" "$root/bin/gagn"
 cp -R "$source_root/scheme/gagn" "$root/share/guile/site/3.0/gagn"
 install -Dm644 "$source_root/README.org" \
   "$root/share/doc/gagn/README.org"
-# The banner keeps its path, because the README names it relatively.
+# The banner and the desktop screenshot keep their paths, because the README
+# names them relatively.
 install -Dm644 "$source_root/docs/gagn-banner.svg" \
   "$root/share/doc/gagn/docs/gagn-banner.svg"
+install -Dm644 "$source_root/docs/desktop.png" \
+  "$root/share/doc/gagn/docs/desktop.png"
 install -Dm644 "$source_root/docs/widgets.org" \
   "$root/share/doc/gagn/widgets.org"
 install -Dm644 "$source_root/NEWS.org" \

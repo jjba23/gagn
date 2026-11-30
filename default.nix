@@ -14,7 +14,7 @@
 
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "gagn";
-  version = "0.5.4";
+  version = "0.6.0";
 
   src = lib.cleanSourceWith {
     src = ./.;
@@ -57,12 +57,17 @@ rustPlatform.buildRustPackage (finalAttrs: {
   installPhase = ''
     runHook preInstall
 
-    install -Dm755 target/release/gagn $out/bin/gagn
+    # cargoBuildHook builds under target/$CARGO_BUILD_TARGET on current
+    # nixpkgs, but the target triple is not exported to installPhase.  Find the
+    # release binary wherever cargo put it; a plain target/release build
+    # matches the same pattern.
+    install -Dm755 "$(find target -type f -path '*/release/gagn' -print -quit)" $out/bin/gagn
     install -d $out/share/guile/site/3.0
     cp -R scheme/gagn $out/share/guile/site/3.0/gagn
     install -Dm644 README.org $out/share/doc/gagn/README.org
     install -Dm644 NEWS.org $out/share/doc/gagn/NEWS.org
     install -Dm644 docs/gagn-banner.svg $out/share/doc/gagn/docs/gagn-banner.svg
+    install -Dm644 docs/desktop.png $out/share/doc/gagn/docs/desktop.png
     install -Dm644 docs/widgets.org $out/share/doc/gagn/widgets.org
     install -Dm644 LICENSE $out/share/licenses/gagn/LICENSE
 

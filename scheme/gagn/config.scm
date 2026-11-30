@@ -134,15 +134,15 @@ holds."
 
 (define* (skin #:key
                (foreground #f)
-               (background "#181b22")
-               (accent #f)
-               (border-color #f)
-               (radius 12)
-               (opacity 0.94)
-               (blur 0)
-               (shine 0.0)
-               (reflection 0.0)
-               (flare 0.0)
+               (background "#161a24")
+               (accent "#7aa2f7")
+               (border-color "rgba(255, 255, 255, 0.09)")
+               (radius 20)
+               (opacity 0.92)
+               (blur 20)
+               (shine 0.30)
+               (reflection 0.10)
+               (flare 0.40)
                (font #f)
                (font-size #f)
                (frost (default-frost))
@@ -150,10 +150,11 @@ holds."
   "Describe the material every card is drawn with.
 
 FOREGROUND, BACKGROUND, ACCENT and BORDER-COLOR are CSS colours; `#f' means
-the card names no such colour, which is not the same thing as naming one.
-RADIUS is in pixels, OPACITY, SHINE, REFLECTION and FLARE are between 0 and 1,
-BLUR is pixels of backdrop the compositor is asked for, and FONT and FONT-SIZE
-are CSS font descriptions.  FROST is a `(frost ...)' record.
+the card names no such colour, which is not the same thing as naming one; with
+no foreground the card uses light ink on a dark pane and dark ink on a light
+one.  RADIUS is in pixels, OPACITY, SHINE, REFLECTION and FLARE are between 0
+and 1, BLUR is the softness of the card's shadow in pixels, and FONT and
+FONT-SIZE are CSS font descriptions.  FROST is a `(frost ...)' record.
 
 Every default here is the value `gagn::Skin::default' holds, so a settings
 file that names one key changes one thing."
@@ -187,6 +188,9 @@ file that names one key changes one thing."
 (define* (card kind #:rest options)
   "Describe one floating card of KIND.
 
+Every kind is in the catalogue `src/catalogue.rs' describes, and
+`gagn --describe-widget KIND' prints the same table for one of them.
+
 KIND is one of 'clock, 'calendar, 'weather, 'battery, 'notes, 'reminders,
 'world-clock, 'stocks, 'now-playing, 'visualizer, 'media, 'photos, 'files,
 'news, 'system or 'custom, or a kind a later gagn adds.  X and Y are the
@@ -200,11 +204,17 @@ WIDTH and HEIGHT, when given, win over it.
 Every other keyword is the card kind's own option and is collected into the
 `options' alist: the weather takes `#:latitude', `#:longitude' and
 `#:forecast-days', Notes takes `#:text' or `#:file', Reminders takes `#:items',
-and every card accepts `#:title', `#:css', `#:tooltip', `#:interval' and the
-mouse actions `#:on-click', `#:on-click-middle', `#:on-click-right',
+and every card accepts `#:id', `#:title', `#:css', `#:tooltip', `#:interval' and
+the mouse actions `#:on-click', `#:on-click-middle', `#:on-click-right',
 `#:on-scroll-up' and `#:on-scroll-down'.  `#:options' itself takes an alist,
 which is how a file names a key this module has no keyword for; it wins over
-the flat keywords."
+the flat keywords.
+
+ID is the card's stable name.  Its saved position and its own visibility are
+keyed by it, so a card that comes and goes does not carry another card's state
+with it.  Letters, digits, `-' and `_' are kept, anything else becomes a dash,
+and no two cards may share one; `gagn --check' reports a repeat, and
+`gagn --widgets' prints the ids the running cards ended up with."
   (let* ((named (option-ref options #:options '()))
          (flat (options-remove options %placement-keys))
          (width (option-ref options #:width #f))

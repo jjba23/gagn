@@ -16,7 +16,7 @@
 #
 
 Name:           gagn
-Version:        0.5.4
+Version:        0.6.0
 Release:        0
 Summary:        Floating desktop widget cards in Rust, GTK4 and GNU Guile Scheme
 License:        MIT
@@ -91,6 +91,13 @@ scripts/install.sh --prefix /usr --destdir %{buildroot} --no-build
 %{_datadir}/guile/site/3.0/gagn
 
 %changelog
+* Mon Nov 30 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.6.0
+- New upstream release: the widget catalogue, stable ids, per-widget control
+  and placement validation
+- A finished default card material, per-kind header accents and a README
+  screenshot
+- Fixes for light GTK themes, transparent rounded corners, missing header
+  symbols and open Markdown task boxes
 * Mon Nov 30 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.5.4
 - New upstream release: the badges are the crystal-glass set of ggg 2.4.0, so
   only the badge copies changed; no runtime code changed

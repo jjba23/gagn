@@ -8,23 +8,35 @@
 //! There is no shell to say `widgets.toggle` any more, so the cards are hidden
 //! and shown by a signal or by a verb: `gagn --toggle`, `--show` and
 //! `--hide` are what a keybinding or a menu calls, and none of them may rewrite
-//! the user's Scheme file.  The running program therefore listens on a small
-//! Unix domain socket in the session's runtime directory
-//! (`$XDG_RUNTIME_DIR/gagn/control.sock`) and speaks one line each way:
+//! the user's Scheme file.  A card can also be asked about on its own --
+//! `--widgets` lists what is up, and `--show-widget`/`--hide-widget` move one
+//! card -- because a desktop of six cards is not one switch.  The running
+//! program therefore listens on a small Unix domain socket in the session's
+//! runtime directory (`$XDG_RUNTIME_DIR/gagn/control.sock`) and speaks one
+//! line each way, with a listing as a status line and one row per widget:
 //!
 //! ```text
 //! -> toggle
 //! <- ok shown
 //! <- ok hidden
 //! <- error <reason>
+//! -> show-widget clock-1
+//! <- ok shown
+//! -> refresh-widget clock-1
+//! <- ok refreshed
+//! -> widgets
+//! <- ok 2
+//! <- clock-1  clock  Clock  shown  40,64  220x240
 //! ```
 //!
 //! The socket lives in a `0700` directory, is mode `0600`, and the peer uid of
 //! every connection is checked with `SO_PEERCRED`, so another user on the same
 //! machine cannot hide the desktop.  The listener is a blocking accept loop on
 //! a thread of its own; the work happens on the GLib main loop, because that is
-//! where the cards live.  Nothing about the cards is written back: a toggle is
-//! runtime state, and a save of the settings file replaces it.
+//! where the cards live.  The settings file is never written back.  A global
+//! toggle, show or hide is runtime state that a restart resets; a per-widget
+//! hide is that card's own state, so it is stored in the state file beside its
+//! position and cleared by `show-widget` or `show-all-widgets`.
 //!
 //! A verb with no gagn running is an error the caller reports, not a
 //! connection retried: a keybinding that did nothing is worse than one that
@@ -47,7 +59,7 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(2);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The verbs this program answers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verb {
     /// Flip the cards, leaving the settings file alone.
     Toggle,
@@ -55,35 +67,106 @@ pub enum Verb {
     Show,
     /// Hide every card.
     Hide,
+    /// List the cards this program is drawing, one line each.
+    Widgets,
+    /// Show one card, by the id its settings file gave it.
+    ShowWidget(String),
+    /// Hide one card, by the id its settings file gave it.
+    HideWidget(String),
+    /// Read one card again, by the id its settings file gave it.
+    RefreshWidget(String),
+    /// Send one card back to its configured place.
+    ResetWidget(String),
+    /// Clear every card's own hidden flag and show the desktop: one way back
+    /// from any hide.
+    ShowAllWidgets,
 }
 
 impl Verb {
-    /// The word the socket carries.
-    pub fn name(self) -> &'static str {
+    /// The line the socket carries.
+    pub fn name(&self) -> String {
         match self {
-            Verb::Toggle => "toggle",
-            Verb::Show => "show",
-            Verb::Hide => "hide",
+            Verb::Toggle => "toggle".to_owned(),
+            Verb::Show => "show".to_owned(),
+            Verb::Hide => "hide".to_owned(),
+            Verb::Widgets => "widgets".to_owned(),
+            Verb::ShowWidget(id) => format!("show-widget {id}"),
+            Verb::HideWidget(id) => format!("hide-widget {id}"),
+            Verb::RefreshWidget(id) => format!("refresh-widget {id}"),
+            Verb::ResetWidget(id) => format!("reset-widget {id}"),
+            Verb::ShowAllWidgets => "show-all-widgets".to_owned(),
         }
     }
 
-    /// The word as a verb, or `None` when the line names something else.
+    /// The line as a verb, or `None` when the line names something else.
     pub fn parse(line: &str) -> Option<Self> {
-        match line.trim() {
+        let line = line.trim();
+
+        match line {
             "toggle" => Some(Verb::Toggle),
             "show" => Some(Verb::Show),
             "hide" => Some(Verb::Hide),
-            _ => None,
+            "widgets" => Some(Verb::Widgets),
+            "show-all-widgets" => Some(Verb::ShowAllWidgets),
+            _ => {
+                let (verb, id) = line.split_once(' ')?;
+                let id = id.trim();
+
+                if id.is_empty() {
+                    return None;
+                }
+
+                match verb {
+                    "show-widget" => Some(Verb::ShowWidget(id.to_owned())),
+                    "hide-widget" => Some(Verb::HideWidget(id.to_owned())),
+                    "refresh-widget" => Some(Verb::RefreshWidget(id.to_owned())),
+                    "reset-widget" => Some(Verb::ResetWidget(id.to_owned())),
+                    _ => None,
+                }
+            }
         }
     }
 
     /// The visibility this verb asks for, or `None` when it asks to flip
-    /// whatever the cards are doing now.
-    pub fn visibility(self) -> Option<bool> {
+    /// whatever the cards are doing now, or names no whole-card visibility.
+    pub fn visibility(&self) -> Option<bool> {
         match self {
             Verb::Toggle => None,
             Verb::Show => Some(true),
             Verb::Hide => Some(false),
+            Verb::Widgets
+            | Verb::ShowAllWidgets
+            | Verb::ShowWidget(_)
+            | Verb::HideWidget(_)
+            | Verb::RefreshWidget(_)
+            | Verb::ResetWidget(_) => None,
+        }
+    }
+
+    /// The card a verb names, for every verb that names one.
+    pub fn widget_id(&self) -> Option<&str> {
+        match self {
+            Verb::ShowWidget(id)
+            | Verb::HideWidget(id)
+            | Verb::RefreshWidget(id)
+            | Verb::ResetWidget(id) => Some(id.as_str()),
+            Verb::Toggle | Verb::Show | Verb::Hide | Verb::Widgets | Verb::ShowAllWidgets => None,
+        }
+    }
+
+    /// What the verb is, in the words a person reads: `--widgets` is a list,
+    /// `--show-widget clock-1` is a show of one card.
+    pub fn description(&self) -> String {
+        match self {
+            Verb::Toggle => "toggle".to_owned(),
+            Verb::Show => "show".to_owned(),
+            Verb::Hide => "hide".to_owned(),
+            Verb::Widgets => "list".to_owned(),
+            Verb::ShowWidget(id) => format!("show {id}"),
+            Verb::HideWidget(id) => format!("hide {id}"),
+            Verb::RefreshWidget(id) => format!("refresh {id}"),
+            Verb::ResetWidget(id) => format!("reset {id}"),
+            Verb::ShowAllWidgets => "show every widget".to_owned(),
         }
     }
 }
@@ -100,8 +183,8 @@ pub struct Request {
 }
 
 impl Request {
-    pub fn verb(&self) -> Verb {
-        self.verb
+    pub fn verb(&self) -> &Verb {
+        &self.verb
     }
 
     /// Tell the client what happened, in one line.
@@ -221,11 +304,62 @@ pub fn ask(verb: Verb) -> Result<String, String> {
 /// [`ask`], against a named socket: the session's in a run, a temporary one in
 /// a test.
 pub fn ask_at(path: &Path, verb: Verb) -> Result<String, String> {
+    let name = verb.name();
+    let stream = connect(path, &name, &verb.description())?;
+    let mut answer = String::new();
+
+    BufReader::new(stream)
+        .read_line(&mut answer)
+        .map_err(|error| format!("gagn did not answer: {error}"))?;
+
+    status(&answer, &name)
+}
+
+/// Ask for a listing: the status line and every line under it.
+///
+/// `--widgets` is the one verb whose answer is a table, so the client reads to
+/// the end of the connection instead of stopping at the status line.  The
+/// socket closes after the answer, which is what ends the read.
+pub fn ask_lines(verb: &Verb) -> Result<Vec<String>, String> {
+    ask_lines_at(&socket_path(), verb)
+}
+
+/// [`ask_lines`], against a named socket.
+pub fn ask_lines_at(path: &Path, verb: &Verb) -> Result<Vec<String>, String> {
+    let name = verb.name();
+    let stream = connect(path, &name, &verb.description())?;
+    let mut lines = Vec::new();
+
+    for line in BufReader::new(stream).lines() {
+        let line = line.map_err(|error| format!("gagn did not answer: {error}"))?;
+
+        lines.push(line);
+    }
+
+    let first = lines.first().cloned().unwrap_or_default();
+
+    if let Some(reason) = first.trim().strip_prefix("error ") {
+        return Err(reason.to_owned());
+    }
+
+    if first.trim().is_empty() {
+        return Err(format!(
+            "gagn closed the connection without answering '{name}'"
+        ));
+    }
+
+    Ok(lines
+        .into_iter()
+        .filter(|line| !line.trim().is_empty())
+        .collect())
+}
+
+/// One connection to the running program, with a verb written to it.
+fn connect(path: &Path, name: &str, description: &str) -> Result<UnixStream, String> {
     let mut stream = UnixStream::connect(path).map_err(|error| match error.kind() {
         ErrorKind::NotFound | ErrorKind::ConnectionRefused => format!(
-            "no gagn is running (no control socket at {}), so there is nothing to {}",
-            path.display(),
-            verb.name()
+            "no gagn is running (no control socket at {}), so there is nothing to {description}",
+            path.display()
         ),
         _ => format!("could not reach gagn at {}: {error}", path.display()),
     })?;
@@ -235,21 +369,22 @@ pub fn ask_at(path: &Path, verb: Verb) -> Result<String, String> {
         .and_then(|()| stream.set_write_timeout(Some(REPLY_TIMEOUT)))
         .map_err(|error| format!("could not prepare the control socket: {error}"))?;
 
-    writeln!(stream, "{}", verb.name())
-        .map_err(|error| format!("could not send '{}': {error}", verb.name()))?;
+    writeln!(stream, "{name}").map_err(|error| format!("could not send '{name}': {error}"))?;
 
-    let mut answer = String::new();
+    Ok(stream)
+}
 
-    BufReader::new(stream)
-        .read_line(&mut answer)
-        .map_err(|error| format!("gagn did not answer: {error}"))?;
-
+/// The first line of an answer as a result: `error` is the client's error, a
+/// status line is the answer.
+fn status(answer: &str, name: &str) -> Result<String, String> {
     let answer = answer.trim().to_owned();
 
     if let Some(reason) = answer.strip_prefix("error ") {
         Err(reason.to_owned())
     } else if answer.is_empty() {
-        Err("gagn closed the connection without an answer".to_owned())
+        Err(format!(
+            "gagn closed the connection without answering '{name}'"
+        ))
     } else {
         Ok(answer)
     }
@@ -525,5 +660,69 @@ mod tests {
 
         assert_eq!(ask_at(&path, Verb::Show).expect("an answer"), "ok shown");
         assert_eq!(seen.load(Ordering::Relaxed), 1);
+    }
+
+    /// A per-widget verb carries the card's id, and the id is the whole
+    /// difference between a card and the desktop it sits on.
+    #[test]
+    fn the_widget_verbs_carry_the_id_they_name() {
+        assert_eq!(
+            Verb::parse("show-widget clock-1"),
+            Some(Verb::ShowWidget("clock-1".to_owned()))
+        );
+        assert_eq!(
+            Verb::parse("hide-widget   notes"),
+            Some(Verb::HideWidget("notes".to_owned())),
+            "a verb splits on the first space, and the rest is the id"
+        );
+        assert_eq!(Verb::parse("show-widget"), None);
+        assert_eq!(Verb::parse("show-widget "), None);
+        assert_eq!(
+            Verb::parse("refresh-widget berlin"),
+            Some(Verb::RefreshWidget("berlin".to_owned()))
+        );
+        assert_eq!(
+            Verb::parse("reset-widget berlin"),
+            Some(Verb::ResetWidget("berlin".to_owned()))
+        );
+        assert_eq!(Verb::parse("show-all-widgets"), Some(Verb::ShowAllWidgets));
+        assert_eq!(Verb::ShowAllWidgets.name(), "show-all-widgets");
+        assert_eq!(
+            Verb::ResetWidget("berlin".to_owned()).name(),
+            "reset-widget berlin"
+        );
+        assert_eq!(
+            Verb::RefreshWidget("berlin".to_owned()).widget_id(),
+            Some("berlin")
+        );
+        assert_eq!(Verb::parse("widgets"), Some(Verb::Widgets));
+        assert_eq!(
+            Verb::ShowWidget("clock-1".to_owned()).name(),
+            "show-widget clock-1"
+        );
+        assert_eq!(Verb::Widgets.visibility(), None);
+    }
+
+    /// A listing is a status line and one row per card.  The client reads the
+    /// whole answer, because a card table that stops after its first line is
+    /// not a table.
+    #[test]
+    fn a_listing_is_read_whole() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let path = directory.path().join("control.sock");
+        let _server = Server::bind_at(path.clone(), |request| {
+            assert_eq!(request.verb(), &Verb::Widgets);
+            request.answer(
+                "ok 2\nclock-1\tclock\tClock\tshown\t40,64\t220x240\n\
+                 notes-1\tnotes\tNotes\thidden\t40,320\t340x260",
+            );
+        })
+        .expect("the cards listen");
+
+        let lines = ask_lines_at(&path, &Verb::Widgets).expect("a listing");
+
+        assert_eq!(lines[0], "ok 2");
+        assert_eq!(lines[1].split('\t').count(), 6);
+        assert!(lines[2].contains("hidden"));
     }
 }

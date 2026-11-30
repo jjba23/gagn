@@ -47,8 +47,8 @@ use gagn::document::{self, Snapshot};
 use gagn::guile::Guile;
 use gagn::settings;
 use gagn::skin::Skin;
-use gagn::widgets::SchemeValue;
-use gagn::{Widgets, theme};
+use gagn::widgets::{self, SchemeValue};
+use gagn::{Widgets, catalogue, theme};
 
 /// The application id.  The cards are not an exported service -- a session
 /// starts them with its own settings file and ends them with a signal -- but a
@@ -71,18 +71,32 @@ Scheme settings, and a save of that file redraws them:
                     (default: $XDG_RUNTIME_DIR/gagn/widgets.json)
   --print-cards     print the decoded cards and skin and exit, without a
                     display
+  --check           check the cards against the widget catalogue; warnings are
+                    listed, and errors exit non-zero
+  --list-widgets    list every widget kind, its size and its cadence, and exit
+  --describe-widget KIND
+                    explain one kind and every option it reads, and exit
   --toggle          flip the cards of the running gagn and exit
   --show            show the cards of the running gagn and exit
   --hide            hide the cards of the running gagn and exit
+  --widgets         list the cards the running gagn is drawing and exit
+  --show-widget ID  show one card of the running gagn and exit
+  --hide-widget ID  hide one card of the running gagn and exit
+  --refresh-widget ID
+                    read one card again and exit
+  --reset-widget ID send one card back to its configured place and exit
+  --show-all-widgets
+                    clear every hide, show the desktop, and exit
   --version, -V     print the version and exit
   --help, -h        print this message and exit
 
 The cards come from --settings when that file exists, from --config when it does
 not, and from a desktop with no cards and the built-in skin when neither does.
 
---toggle, --show and --hide find the running program through
-$XDG_RUNTIME_DIR/gagn/control.sock and never touch the settings file; when no
-gagn is running they say so and exit non-zero.  A running program also flips
+--toggle, --show, --hide, --widgets, --show-widget, --hide-widget,
+--refresh-widget, --reset-widget and --show-all-widgets find the running program
+through $XDG_RUNTIME_DIR/gagn/control.sock and never touch the settings file;
+when no gagn is running they say so and exit non-zero.  A running program also flips
 its cards on SIGUSR1 and exits cleanly on SIGTERM or SIGINT.
 
 The Scheme modules are found with $GAGN_SCHEME_DIR, beside the installed
@@ -112,6 +126,23 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Invocation::Control(verb) => ask_running(verb),
+        Invocation::ListWidgets => {
+            print!("{}", catalogue::table());
+
+            ExitCode::SUCCESS
+        }
+        Invocation::DescribeWidget(name) => match catalogue::describe(&name) {
+            Ok(text) => {
+                print!("{text}");
+
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                eprintln!("gagn: {message}");
+
+                ExitCode::from(2)
+            }
+        },
         Invocation::Run(options) => run(options),
     }
 }
@@ -120,11 +151,56 @@ fn main() -> ExitCode {
 /// and exit non-zero when there is none.  Nothing here reads or writes a
 /// settings file.
 fn ask_running(verb: Verb) -> ExitCode {
+    // A listing answers with a status line and one row per card; every other
+    // verb answers with one line.
+    if matches!(verb, Verb::Widgets) {
+        return match control::ask_lines(&verb) {
+            Ok(lines) => {
+                let rows: Vec<&str> = lines.iter().skip(1).map(String::as_str).collect();
+
+                if rows.is_empty() {
+                    eprintln!("gagn: no widgets are up");
+                }
+
+                for row in rows {
+                    println!("{row}");
+                }
+
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                eprintln!("gagn: {message}");
+
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    let widget = verb.widget_id().map(str::to_owned);
+    let show_all = matches!(verb, Verb::ShowAllWidgets);
+    let asked_to_show = matches!(verb, Verb::ShowWidget(_));
+
     match control::ask(verb) {
         Ok(answer) => {
             let state = answer.strip_prefix("ok ").unwrap_or(&answer);
 
-            println!("gagn: cards {state}");
+            match widget {
+                Some(id) => {
+                    println!("gagn: widget '{id}' {state}");
+
+                    // Showing one card cannot show a desktop that is hidden;
+                    // say so and name the two ways out, rather than exit 0
+                    // after an action with no visible effect.
+                    if asked_to_show && state == "hidden" {
+                        eprintln!(
+                            "gagn: the desktop is hidden; 'gagn --show' shows it, \
+                             'gagn --show-all-widgets' shows every card"
+                        );
+                    }
+                }
+                None if show_all => println!("gagn: {state}"),
+                None => println!("gagn: cards {state}"),
+            }
 
             ExitCode::SUCCESS
         }
@@ -137,6 +213,19 @@ fn ask_running(verb: Verb) -> ExitCode {
 }
 
 fn run(options: Options) -> ExitCode {
+    if options.check {
+        let guile = start_guile();
+
+        return match check_cards(&options, guile.as_ref()) {
+            Ok(code) => code,
+            Err(message) => {
+                eprintln!("gagn: {message}");
+
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     if options.print_cards {
         let guile = start_guile();
 
@@ -244,7 +333,36 @@ fn source_document(options: &Options, guile: Option<&Guile>) -> Result<Snapshot,
         return document::load(&options.settings).map_err(|error| error.to_string());
     }
 
+    // `--check` and `--print-cards` are questions about a named file, so a
+    // missing one is the answer: a checker that passes on a typo is worse than
+    // no checker.  A run is different -- a session starts before its first
+    // snapshot is written -- so a named path there is a loud fallback.
+    let inspecting = options.check || options.print_cards;
+
+    if options.settings_named {
+        if inspecting {
+            return Err(format!("{} is not a file", options.settings.display()));
+        }
+
+        eprintln!(
+            "gagn: {} is not a file; reading {}",
+            options.settings.display(),
+            options.config.display()
+        );
+    }
+
     if !options.config.is_file() {
+        if options.config_named {
+            if inspecting {
+                return Err(format!("{} is not a file", options.config.display()));
+            }
+
+            eprintln!(
+                "gagn: {} is not a file; drawing an empty desktop until it appears",
+                options.config.display()
+            );
+        }
+
         return Ok(document::empty(&options.config));
     }
 
@@ -262,30 +380,98 @@ fn source_document(options: &Options, guile: Option<&Guile>) -> Result<Snapshot,
 /// display and without a card.
 fn print_cards(options: &Options, guile: Option<&Guile>) -> Result<(), String> {
     let snapshot = source_document(options, guile)?;
+    let ids = widgets::unique_ids(&snapshot.cards);
 
-    println!("gagn {} · {}", gagn::VERSION, snapshot.config);
+    println!(
+        "gagn {} · {}",
+        gagn::VERSION,
+        source_label(options, &snapshot)
+    );
     println!("{}", skin_line(&snapshot.skin));
     println!("{} card(s)", snapshot.cards.len());
 
     for (index, card) in snapshot.cards.iter().enumerate() {
-        println!(
-            "card {index}: {} at ({}, {}) {}x{} on {}, size {}, anchor {}",
-            card.spec.kind,
-            card.x,
-            card.y,
-            card.width,
-            card.height,
-            card.monitor,
-            card.size.name(),
-            card.anchor.name()
-        );
+        println!("{}", catalogue::card_line(card, index, &ids[index]));
 
         for (key, value) in &card.spec.options {
             println!("    {key} = {}", render(value));
         }
     }
 
+    for note in &snapshot.notes {
+        eprintln!("gagn: {}", note.line());
+    }
+
     Ok(())
+}
+
+/// The file a decoded snapshot came from, for a header line.  A
+/// `widgets.json` need not carry its own path, so the path this invocation read
+/// is the honest answer when it does not.
+fn source_label(options: &Options, snapshot: &Snapshot) -> String {
+    if !snapshot.config.is_empty() {
+        return snapshot.config.clone();
+    }
+
+    if options.settings.is_file() {
+        options.settings.display().to_string()
+    } else {
+        options.config.display().to_string()
+    }
+}
+
+/// The `--check` half: the decoded cards, what the catalogue thinks of them,
+/// and an exit code a script can trust.
+///
+/// A warning is a value the card ignores or clamps and still draws; an error is
+/// a desktop that cannot be what the file asked for: an unknown kind, two cards
+/// sharing one id, a dropped widget row, or a skin that is not an alist.  Only
+/// the errors fail the command, so a settings file with a favourite typo in it
+/// is still a file worth drawing.
+fn check_cards(options: &Options, guile: Option<&Guile>) -> Result<ExitCode, String> {
+    let snapshot = source_document(options, guile)?;
+    let ids = widgets::unique_ids(&snapshot.cards);
+    let issues = catalogue::check(&snapshot.cards);
+
+    println!(
+        "gagn {} · {}",
+        gagn::VERSION,
+        source_label(options, &snapshot)
+    );
+
+    for (index, card) in snapshot.cards.iter().enumerate() {
+        println!("{}", catalogue::card_line(card, index, &ids[index]));
+    }
+
+    println!("{} card(s)", snapshot.cards.len());
+
+    for note in &snapshot.notes {
+        println!("{}", note.line());
+    }
+
+    for issue in &issues {
+        println!("{}", issue.line());
+    }
+
+    let issue_errors = issues
+        .iter()
+        .filter(|issue| issue.severity == catalogue::Severity::Error)
+        .count();
+    let note_errors = snapshot.notes.iter().filter(|note| note.error).count();
+    let errors = issue_errors + note_errors;
+    let warnings = (issues.len() - issue_errors) + (snapshot.notes.len() - note_errors);
+
+    if issues.is_empty() && snapshot.notes.is_empty() {
+        println!("no problems found");
+    } else {
+        println!("{errors} error(s), {warnings} warning(s)");
+    }
+
+    Ok(if errors > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 /// The material the cards are drawn with, key by key.
@@ -459,9 +645,61 @@ impl Surface {
         }
     }
 
-    /// One verb, answered: the cards move and nothing is written anywhere.
+    /// One verb, answered: the cards move and nothing is written anywhere,
+    /// except a widget's own visibility, which is state the next run reads.
     fn answer(&mut self, request: control::Request) {
-        let state = match request.verb().visibility() {
+        let verb = request.verb().clone();
+
+        if matches!(verb, Verb::Widgets) {
+            let summaries = self.widgets.summaries();
+            let mut answer = format!("ok {}", summaries.len());
+
+            for summary in &summaries {
+                answer.push('\n');
+                answer.push_str(&summary.line());
+            }
+
+            request.answer(answer);
+
+            return;
+        }
+
+        if matches!(verb, Verb::ShowAllWidgets) {
+            let count = self.widgets.show_all_widgets();
+            let state = format!("{count} widget(s) shown");
+
+            eprintln!("gagn: {state}");
+            request.answer(format!("ok {state}"));
+
+            return;
+        }
+
+        let widget = match &verb {
+            Verb::ShowWidget(id) => Some((self.widgets.set_widget_visible(id, true), None)),
+            Verb::HideWidget(id) => Some((self.widgets.set_widget_visible(id, false), None)),
+            Verb::RefreshWidget(id) => Some((self.widgets.refresh_widget(id), Some("refreshed"))),
+            Verb::ResetWidget(id) => Some((self.widgets.reset_widget(id), Some("reset"))),
+            Verb::Toggle | Verb::Show | Verb::Hide | Verb::Widgets | Verb::ShowAllWidgets => None,
+        };
+
+        if let Some((outcome, action)) = widget {
+            match outcome {
+                Ok(summary) => {
+                    // A show or hide of a card says what the card is now, not
+                    // what the verb asked for: a hidden desktop keeps a shown
+                    // card hidden, and the answer has to admit it.
+                    let state = action.unwrap_or(if summary.visible { "shown" } else { "hidden" });
+
+                    eprintln!("gagn: '{}' {state}", summary.id);
+                    request.answer(format!("ok {state}"));
+                }
+                Err(message) => request.answer(format!("error {message}")),
+            }
+
+            return;
+        }
+
+        let state = match verb.visibility() {
             Some(visible) => self.set_visible(visible),
             None => self.toggle_visibility(),
         };
@@ -663,25 +901,55 @@ struct Options {
     /// This program's own Scheme settings.
     config: PathBuf,
     print_cards: bool,
+    check: bool,
+    /// Whether the path was this invocation's word or the default one.  A
+    /// named file that is missing is a typo; a default one that is missing is
+    /// a first run.
+    config_named: bool,
+    settings_named: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Invocation {
     Run(Options),
-    /// `--toggle`, `--show` or `--hide`: a verb for the program that is running.
+    /// `--toggle`, `--show`, `--hide`, `--widgets` and the per-widget verbs: a
+    /// verb for the program that is running.
     Control(Verb),
+    /// `--list-widgets`: every kind in the catalogue, with no display.
+    ListWidgets,
+    /// `--describe-widget KIND`: one kind and its options, with no display.
+    DescribeWidget(String),
     Version,
     Help,
 }
 
-/// Read the flags: the two that name a file, the three that ask the running
-/// program for something, and the three that answer a person.
+/// Read the value a flag names, inline (`--config=FILE`) or after it.
+fn named_value(
+    name: &str,
+    inline: Option<String>,
+    arguments: &mut impl Iterator<Item = String>,
+) -> Result<String, String> {
+    match inline {
+        Some(value) if !value.is_empty() => Ok(value),
+        _ => arguments
+            .next()
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| format!("'{name}' needs a value")),
+    }
+}
+
+/// Read the flags: the two that name a file, the catalogue's own questions, the
+/// verbs that ask the running program for something, and the three that answer
+/// a person.
 fn parse_arguments(arguments: impl Iterator<Item = String>) -> Result<Invocation, String> {
     let mut arguments = arguments;
     let mut options = Options {
         settings: control::runtime_directory().join("widgets.json"),
         config: settings::default_config_path(),
         print_cards: false,
+        check: false,
+        config_named: false,
+        settings_named: false,
     };
 
     while let Some(argument) = arguments.next() {
@@ -692,21 +960,35 @@ fn parse_arguments(arguments: impl Iterator<Item = String>) -> Result<Invocation
 
         match name.as_str() {
             "--settings" | "--config" => {
-                let value = match inline {
-                    Some(value) if !value.is_empty() => value,
-                    _ => arguments
-                        .next()
-                        .filter(|value| !value.is_empty())
-                        .ok_or_else(|| format!("'{name}' needs a path"))?,
-                };
+                let value = named_value(&name, inline, &mut arguments)?;
 
                 if name == "--settings" {
                     options.settings = PathBuf::from(value);
+                    options.settings_named = true;
                 } else {
                     options.config = PathBuf::from(value);
+                    options.config_named = true;
                 }
             }
-            "--toggle" | "--show" | "--hide" => {
+            "--show-widget" | "--hide-widget" | "--refresh-widget" | "--reset-widget" => {
+                let value = named_value(&name, inline, &mut arguments)?;
+                let verb = match name.as_str() {
+                    "--show-widget" => Verb::ShowWidget(value),
+                    "--hide-widget" => Verb::HideWidget(value),
+                    "--refresh-widget" => Verb::RefreshWidget(value),
+                    _ => Verb::ResetWidget(value),
+                };
+
+                return Ok(Invocation::Control(verb));
+            }
+            "--describe-widget" => {
+                return Ok(Invocation::DescribeWidget(named_value(
+                    &name,
+                    inline,
+                    &mut arguments,
+                )?));
+            }
+            "--toggle" | "--show" | "--hide" | "--widgets" | "--show-all-widgets" => {
                 if inline.is_some() {
                     return Err(format!("'{name}' takes no value"));
                 }
@@ -714,12 +996,22 @@ fn parse_arguments(arguments: impl Iterator<Item = String>) -> Result<Invocation
                 let verb = match name.as_str() {
                     "--toggle" => Verb::Toggle,
                     "--show" => Verb::Show,
-                    _ => Verb::Hide,
+                    "--hide" => Verb::Hide,
+                    "--show-all-widgets" => Verb::ShowAllWidgets,
+                    _ => Verb::Widgets,
                 };
 
                 return Ok(Invocation::Control(verb));
             }
+            "--list-widgets" => {
+                if inline.is_some() {
+                    return Err(format!("'{name}' takes no value"));
+                }
+
+                return Ok(Invocation::ListWidgets);
+            }
             "--print-cards" => options.print_cards = true,
+            "--check" => options.check = true,
             "--version" | "-V" | "-v" => return Ok(Invocation::Version),
             "--help" | "-h" => return Ok(Invocation::Help),
             other => return Err(format!("unknown option '{other}'")),
@@ -793,6 +1085,58 @@ mod tests {
         assert!(options(&["--print-cards"]).print_cards);
         assert!(options(&["--print-cards", "--config=x.scm"]).print_cards);
         assert!(!options(&["--config=x.scm"]).print_cards);
+        assert!(!options(&["--check"]).print_cards);
+    }
+
+    #[test]
+    fn check_is_a_flag_of_its_own() {
+        assert!(options(&["--check"]).check);
+        assert!(options(&["--check", "--config=x.scm"]).check);
+        assert!(!options(&["--print-cards"]).check);
+        assert!(!options(&["--config=x.scm"]).check);
+    }
+
+    #[test]
+    fn the_catalogue_questions_need_no_display_or_settings_file() {
+        assert_eq!(parse(&["--list-widgets"]), Ok(Invocation::ListWidgets));
+        assert_eq!(
+            parse(&["--describe-widget", "clock"]),
+            Ok(Invocation::DescribeWidget("clock".to_owned()))
+        );
+        assert_eq!(
+            parse(&["--describe-widget=now-playing"]),
+            Ok(Invocation::DescribeWidget("now-playing".to_owned()))
+        );
+        assert!(parse(&["--describe-widget"]).is_err());
+        assert!(parse(&["--list-widgets=all"]).is_err());
+    }
+
+    #[test]
+    fn the_widget_verbs_carry_the_id_they_name() {
+        assert_eq!(
+            parse(&["--show-widget", "clock-1"]),
+            Ok(Invocation::Control(Verb::ShowWidget("clock-1".to_owned())))
+        );
+        assert_eq!(
+            parse(&["--hide-widget=notes"]),
+            Ok(Invocation::Control(Verb::HideWidget("notes".to_owned())))
+        );
+        assert_eq!(
+            parse(&["--refresh-widget", "clock-1"]),
+            Ok(Invocation::Control(Verb::RefreshWidget(
+                "clock-1".to_owned()
+            )))
+        );
+        assert_eq!(
+            parse(&["--reset-widget=clock-1"]),
+            Ok(Invocation::Control(Verb::ResetWidget("clock-1".to_owned())))
+        );
+        assert_eq!(
+            parse(&["--show-all-widgets"]),
+            Ok(Invocation::Control(Verb::ShowAllWidgets))
+        );
+        assert!(parse(&["--show-widget"]).is_err());
+        assert!(parse(&["--hide-widget", ""]).is_err());
     }
 
     #[test]
@@ -800,6 +1144,11 @@ mod tests {
         assert_eq!(parse(&["--toggle"]), Ok(Invocation::Control(Verb::Toggle)));
         assert_eq!(parse(&["--show"]), Ok(Invocation::Control(Verb::Show)));
         assert_eq!(parse(&["--hide"]), Ok(Invocation::Control(Verb::Hide)));
+        assert_eq!(
+            parse(&["--widgets"]),
+            Ok(Invocation::Control(Verb::Widgets))
+        );
+        assert!(parse(&["--widgets=all"]).is_err());
         // A verb is the whole invocation: the flags before it are read and the
         // ones after it are not, and a verb never draws a card.
         assert_eq!(
@@ -820,11 +1169,19 @@ mod tests {
 
     #[test]
     fn a_flag_that_needs_a_path_and_has_none_is_an_error_with_a_reason() {
-        for flag in ["--settings", "--config"] {
+        for flag in [
+            "--settings",
+            "--config",
+            "--show-widget",
+            "--hide-widget",
+            "--refresh-widget",
+            "--reset-widget",
+            "--describe-widget",
+        ] {
             let error = parse(&[flag]).expect_err("a flag with no value is an error");
 
             assert!(error.contains(flag), "{error}");
-            assert!(parse(&[flag, ""]).is_err(), "an empty path is not a path");
+            assert!(parse(&[flag, ""]).is_err(), "an empty value is not a value");
         }
 
         assert!(parse(&["--nonsense"]).is_err());

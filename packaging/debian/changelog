@@ -1,3 +1,17 @@
+gagn (0.6.0-1) unstable; urgency=medium
+
+  * New upstream release: the widget catalogue, stable ids, per-widget show,
+    hide, refresh and reset verbs, placement/skin validation, and a card menu.
+  * A finished default material: dark readable ink, a hairline border, a soft
+    shadow, header glyph chips with a signature colour per kind, and hover
+    feedback.
+  * Fixes: cards no longer inherit dark document text under a light GTK theme;
+    transparent corners no longer paint the window background; header and
+    playback symbols render with a font that carries them; reminders strip an
+    open Markdown task box instead of printing it.
+
+ -- Josep Bigorra <jjbigorra@gmail.com>  Mon, 30 Nov 2026 14:30:00 +0100
+
 gagn (0.5.4-1) unstable; urgency=medium
 
   * New upstream release: the badges are the crystal-glass set of ggg 2.4.0.

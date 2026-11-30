@@ -8,6 +8,10 @@
 #+attr_html: :width 100%
 [[file:docs/gagn-banner.svg]]
 
+#+caption: Clock, calendar, photos, notes, world clock and reminders over a quiet wallpaper.
+#+attr_html: :width 100%
+[[file:docs/desktop.png]]
+
 [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk4.svg]] [[./badges/guile-3.0.svg]] [[./badges/wayland-layer-shell.svg]]
 [[./badges/nix-recipe.svg]] [[./badges/guix-recipe.svg]]
 
@@ -176,10 +180,10 @@ sudo apt install cargo rustc pkg-config libgtk-4-dev libgtk4-layer-shell-dev \
                  guile-3.0-dev libwayland-dev libglib2.0-dev
 
 ln -s packaging/debian debian
-dpkg-buildpackage -b -uc -us       # -> ../gagn_0.5.4-1_amd64.deb
+dpkg-buildpackage -b -uc -us       # -> ../gagn_0.6.0-1_amd64.deb
 rm debian
 
-sudo apt install ../gagn_0.5.4-1_amd64.deb
+sudo apt install ../gagn_0.6.0-1_amd64.deb
 #+end_src
 
 Two caveats, both about the toolchain rather than about gagn: the crate needs
@@ -241,8 +245,8 @@ source directory, so make one from the tag:
 #+begin_src sh
 topdir=$(mktemp -d)
 mkdir -p "$topdir/SOURCES"
-git archive --format=tar.gz --prefix=gagn-0.5.4/ \
-    -o "$topdir/SOURCES/gagn-0.5.4.tar.gz" HEAD
+git archive --format=tar.gz --prefix=gagn-0.6.0/ \
+    -o "$topdir/SOURCES/gagn-0.6.0.tar.gz" HEAD
 rpmbuild -bb --define "_topdir $topdir" packaging/opensuse/gagn.spec
 #+end_src
 
@@ -332,7 +336,7 @@ and =GAGN_SCHEME_DIR= overrides both.
 ** Check that it arrived
 
 #+begin_src sh
-gagn --version            # gagn 0.5.4
+gagn --version            # gagn 0.6.0
 gagn --print-cards        # the cards your settings describe, no display needed
 #+end_src
 
@@ -374,19 +378,23 @@ Not on the desktop yet?  =gagn --print-cards= tells you what the file decoded
 into, without needing a compositor at all:
 
 #+begin_example
-gagn 0.5.4 · /home/joe/.config/gagn/settings.scm
-skin foreground=none background=#181b22 accent=#7aa2f7 border_color=none radius=14 opacity=0.94 blur=0 shine=0 reflection=0 flare=0 font=none font_size=none frost=off
+gagn 0.6.0 · /home/joe/.config/gagn/settings.scm
+skin foreground=none background=#181b22 accent=#7aa2f7 border_color=rgba(255, 255, 255, 0.09) radius=14 opacity=0.92 blur=20 shine=0.3 reflection=0.1 flare=0.4 font=none font_size=none frost=off
 2 card(s)
-card 0: clock at (40, 64) 220x240 on default, size medium, anchor top-left
+card 0: clock (widget-clock-0) at (40, 64) 220x240 on default, size medium, anchor top-left
     format = "%H:%M"
     show-seconds? = false
-card 1: weather at (40, 320) 340x220 on default, size medium, anchor top-left
+card 1: weather (widget-weather-1) at (40, 320) 340x220 on default, size medium, anchor top-left
     forecast-days = 3
     latitude = 52.52
     location = "Berlin"
     longitude = 13.4
     units = "metric"
 #+end_example
+
+Each card's id is what its saved position and its own visibility are keyed by;
+name one with =#:id= when you want it to keep its place while cards above it
+come and go.
 
 That is the whole loop.  Everything below is the same loop with more words.
 
@@ -403,9 +411,18 @@ Usage: gagn [OPTIONS]
 | =--config FILE=     | this program's own Scheme settings (=$XDG_CONFIG_HOME/gagn/settings.scm=)        |
 | =--settings FILE=   | read a =widgets.json= snapshot instead, when one exists (=$XDG_RUNTIME_DIR/gagn/widgets.json=) |
 | =--print-cards=     | print the decoded cards and skin and exit, with no display                      |
+| =--check=           | check the cards against the widget catalogue; errors exit non-zero                |
+| =--list-widgets=    | list every widget kind, its size and its cadence, with no display                |
+| =--describe-widget KIND= | explain one kind and every option it reads, with no display                 |
 | =--toggle=          | flip the cards of the running gagn and exit                                      |
 | =--show=            | show the cards of the running gagn and exit                                      |
 | =--hide=            | hide the cards of the running gagn and exit                                      |
+| =--widgets=         | list the cards the running gagn is drawing and exit                              |
+| =--show-widget ID=  | show one card of the running gagn and exit                                       |
+| =--hide-widget ID=  | hide one card of the running gagn and exit                                       |
+| =--show-all-widgets= | clear every hide, show the desktop, and exit                                     |
+| =--refresh-widget ID= | read one card again and exit                                                    |
+| =--reset-widget ID= | send one card back to its configured place and exit                              |
 | =--version=, =-V=   | print the version and exit                                                       |
 | =--help=, =-h=      | print the usage and exit                                                         |
 
@@ -436,27 +453,61 @@ kill -USR1 "$(pgrep -x gagn)"
 kill -TERM "$(pgrep -x gagn)"
 #+end_src
 
-The verbs are the same flip for a keybinding or a menu:
+The verbs are the same flip for a keybinding or a menu, and a desktop of six
+cards is not one switch, so one card can be asked about on its own:
 
 #+begin_src sh
-gagn --toggle
-gagn --show
-gagn --hide
+gagn --toggle                 # flip every card
+gagn --show                   # show the desktop
+gagn --hide                   # hide the desktop
+gagn --widgets                # what is up, one tab-separated row per card
+gagn --hide-widget berlin     # take one card off the desktop
+gagn --show-widget berlin     # put it back
+gagn --show-all-widgets       # put back every card hidden on its own
+gagn --refresh-widget berlin  # read that card again now
+gagn --reset-widget berlin    # forget its drag, back to the settings place
 #+end_src
 
+=--widgets= prints =id=, =kind=, title, =shown=/=hidden=, position and size:
+
+#+begin_example
+home-clock  clock    Clock    shown   40,64    220x240
+berlin      weather  Weather  hidden  40,320   340x220
+#+end_example
+
+The same three things are in a card's own header: the =⋮= beside the grip
+opens =Refresh now=, =Reset position= and =Hide this widget=, which are
+exactly =--refresh-widget=, =--reset-widget= and =--hide-widget= for that
+card.  A hidden card stays hidden across restarts until =--show-widget= names
+it, until =--show-all-widgets= clears every per-widget hide and shows the
+desktop, or until the state file is deleted.  =--show= is the desktop's own
+switch and does not clear a card's: a card hidden on its own stays hidden after
+=--show=, which is why =--show-all-widgets= exists.
+
 They find the running program through a per-user Unix socket,
-=$XDG_RUNTIME_DIR/gagn/control.sock=, and speak one line each way:
+=$XDG_RUNTIME_DIR/gagn/control.sock=, and speak one line each way; a listing
+answers with a status line and one row per card:
 
 #+begin_example
 -> toggle
 <- ok shown
 <- ok hidden
 <- error <reason>
+-> hide-widget berlin
+<- ok hidden
+-> refresh-widget berlin
+<- ok refreshed
+-> widgets
+<- ok 1
+<- home-clock  clock  Clock  shown  40,64  220x240
 #+end_example
 
 A verb with nothing running says =no gagn is running (no control socket at …)=
-and exits 1.  Nothing here ever rewrites your Scheme file: visibility is
-runtime state, and the next save of the settings file is what replaces it.
+and exits 1.  Nothing here ever rewrites your Scheme file.  A desktop-wide
+=--toggle=, =--show= or =--hide= is runtime state only, and the next start or
+settings save is what resets it.  A per-widget hide is different: it is that
+card's own state, so it is remembered in the state file beside its position,
+and =--show-widget= or =--show-all-widgets= is what clears it.
 
 The socket lives in a =0700= directory, is mode =0600=, and the peer uid of
 every connection is checked with =SO_PEERCRED=, so another user on the machine
@@ -510,6 +561,7 @@ A complete file, and a good one to start from:
                 #:units "metric"
                 #:forecast-days 3)
        (clock #:x 40 #:y 296
+              #:id "desk-clock"
               #:size 'large
               #:style 'digital
               #:format "%H:%M"
@@ -543,16 +595,16 @@ file that names one key changes one thing.
 
 | Key              | Default      | What it is                                                  |
 |------------------+--------------+-------------------------------------------------------------|
-| =#:foreground=   | =#f=         | text colour; =#f= is "the card names no such colour"        |
-| =#:background=   | ="#181b22"=  | card colour                                                 |
-| =#:accent=       | =#f=         | the colour a reading uses for emphasis                      |
-| =#:border-color= | =#f=         | the hairline around the card                                |
-| =#:radius=       | =12=         | corner radius in pixels                                     |
-| =#:opacity=      | =0.94=       | card opacity, =0=..=1=                                      |
-| =#:blur=         | =0=          | pixels of backdrop the compositor is asked for              |
-| =#:shine=        | =0.0=        | the sweep of light across the top, =0=..=1=                 |
-| =#:reflection=   | =0.0=        | the reflection under the card, =0=..=1=                     |
-| =#:flare=        | =0.0=        | the glow at a corner, =0=..=1=                              |
+| =#:foreground=   | =#f=         | text colour; =#f= picks ink that contrasts with the card     |
+| =#:background=   | ="#161a24"=  | card colour                                                 |
+| =#:accent=       | ="#7aa2f7"=  | the colour a reading uses for emphasis and the top glow     |
+| =#:border-color= | ="rgba(255, 255, 255, 0.09)"= | the hairline around the card             |
+| =#:radius=       | =20=         | corner radius in pixels                                     |
+| =#:opacity=      | =0.92=       | card opacity, =0=..=1=                                      |
+| =#:blur=         | =20=         | shadow softness in pixels, =0=..=64=                        |
+| =#:shine=        | =0.30=       | the sweep of light across the top, =0=..=1=                 |
+| =#:reflection=   | =0.10=       | the reflection under the card, =0=..=1=                     |
+| =#:flare=        | =0.40=       | the wash of accent at the top, =0=..=1=                     |
 | =#:font=         | =#f=         | a CSS font description such as ="Inter 11"=                 |
 | =#:font-size=    | =#f=         | a CSS font size such as ="13px"=                            |
 | =#:frost=        | =(frost)=    | the frosted-glass finish                                    |
@@ -613,6 +665,17 @@ Every card takes the same placement keys:
 | =#:anchor=  | ='top-left=  | ='top-left=, ='top=, ='top-right=, ='left=, ='center=, ='right=, ='bottom-left=, ='bottom= or ='bottom-right= |
 | =#:options= | ='()=        | an alist of the card's own keys; it wins over the flat keywords        |
 
+A card can also be named, which is what keeps its saved place and its own
+visibility while other cards come and go:
+
+#+begin_src scheme
+(weather #:id "berlin" #:x 40 #:y 64 #:location "Berlin")
+#+end_src
+
+An id is letters, digits, =-= and =_=; anything else becomes a dash, and two
+cards may not share one.  =gagn --check= reports both cases.  A card that names
+no id keeps the kind-and-index identity a state file has always used.
+
 A card that names no size takes its kind's standard size:
 
 | Kind        | Size      | Kind        | Size      |
@@ -632,11 +695,12 @@ These live in the card's =options= alist and work on every kind:
 
 | Key                                                     | What it is                                              |
 |---------------------------------------------------------+---------------------------------------------------------|
+| =#:id=                                                  | a stable name, used by the state file and =--show-widget= |
 | =#:title=                                               | the header's text, instead of the kind's own            |
 | =#:tooltip=                                             | hover text                                              |
 | =#:css=                                                 | rules added to this card's own stylesheet               |
 | =#:interval=                                            | refresh cadence in seconds; =0= paints once              |
-| =#:header?=                                             | =#f= draws the card without its header                  |
+| =#:header?=                                             | =#f= draws the card without its title; the grip stays  |
 | =#:transparent?=                                        | =#t= drops the background, border and shadow            |
 | =#:on-click=, =#:on-click-middle=, =#:on-click-right=   | a command to run                                        |
 | =#:on-scroll-up=, =#:on-scroll-down=                    | a command to run                                        |
@@ -651,7 +715,7 @@ not name still comes from the skin.
 |-----------------------+---------------------------------------------------------+---------------------------------------------------------------------------|
 | clock                 | =#:style=, =#:format=, =#:date-format=, =#:show-seconds?=, =#:timezone= | ='digital= for a digital face; two =strftime= patterns; the face's zone |
 | calendar              | =#:show-week-numbers?=                                  | an ISO week column                                                        |
-| weather               | =#:latitude=, =#:longitude=, =#:location=, =#:units=, =#:forecast-days= | the place, ="metric"= or ="imperial"=, and how many days under today     |
+| weather               | =#:latitude=, =#:longitude=, =#:location=, =#:units=, =#:forecast-days= | the place (coordinates may be numbers), ="metric"= or ="imperial"=, and how many days under today |
 | battery               | =#:device=, =#:warning=, =#:critical=                   | a sysfs device name and two percentages that colour the reading            |
 | notes                 | =#:file=, =#:text=                                      | the file to show, else the text, else what to write                        |
 | reminders             | =#:items=                                               | comma or newline separated; a row starting with =[x]= is done        |
@@ -659,8 +723,8 @@ not name still comes from the skin.
 | stocks                | =#:symbols=                                             | tickers separated by commas                                                |
 | now-playing, media    | =#:player=                                              | the MPRIS player to follow, by name                                        |
 | visualizer            | =#:bars=, =#:framerate=, =#:mirror?=, =#:peaks?=        | the cava columns, its frame rate, and two marks                            |
-| photos                | =#:path=, =#:paths=, =#:limit=                          | a folder, several folders, and how many pictures                            |
-| files                 | =#:limit=                                               | how many recent documents                                                  |
+| photos                | =#:path=, =#:paths=, =#:limit=                          | a folder, several folders, and the most pictures to gather                  |
+| files                 | =#:file=, =#:limit=                                     | an XBEL recent-files list (the desktop's own by default), and how many rows |
 | news                  | =#:feeds=, =#:url=, =#:limit=                           | RSS/Atom feeds and how many headlines                                      |
 | system                | none                                                    | the machine's own readings; no options                                      |
 | custom                | =#:exec=, =#:empty=, =#:interval=                       | the command to run, what to say when it prints nothing, and its cadence     |
@@ -712,16 +776,56 @@ and the card ignores it, so a settings file written for a newer gagn still
 draws.  A card with no kind, or a row that is not a card at all, is left out
 rather than drawn empty.
 
+Silently, that is.  =gagn --check= names the key and suggests the one it
+probably meant, so a typo costs a line of output rather than an afternoon.
+
 ** Checking a file without a display
 
-=--print-cards= is how a settings file is checked without a compositor:
+=--print-cards= shows what a settings file decoded into:
 
 #+begin_src sh
 gagn --print-cards --config ~/.config/gagn/settings.scm
 #+end_src
 
-It prints the decoded cards, their options and the material they wear, and
-exits.
+=--check= is the same decode with the catalogue looking over its shoulder:
+
+#+begin_src sh
+gagn --check --config ~/.config/gagn/settings.scm
+#+end_src
+
+#+begin_example
+gagn 0.6.0 · /home/joe/.config/gagn/settings.scm
+card 0: clock (home-clock) at (40, 64) 220x240 on default, size medium, anchor top-left
+card 1: weather (widget-weather-1) at (40, 320) 340x220 on default, size medium, anchor top-left
+2 card(s)
+warning: card 0 (clock): unknown option 'show-second?'; did you mean 'show-seconds?'
+warning: card 1 (weather): 'forecast-days' is 9, outside 0..5; the card clamps it
+0 error(s), 2 warning(s)
+#+end_example
+
+A warning is a value the card ignores or clamps and still draws; an error is a
+desktop that cannot be what the file asked for, such as an unknown kind, two
+cards sharing one id, a widget row with no kind, or a =#:skin= that is not an
+alist.  Placement and skin values are checked too: a bad =#:anchor=, an
+unknown =#:size=, a non-numeric =#:x= or a colour GTK cannot parse is a
+warning, not a silent fallback.  The same checks run whichever source the cards
+come from, a settings file or a =widgets.json= snapshot, and naming a
+=--config= or =--settings= file that does not exist is an error instead of an
+empty desktop.  Only errors exit non-zero, so =--check= can run in a keybinding
+or a build without a favourite typo failing the build.
+
+=--list-widgets= and =--describe-widget= are the catalogue itself, and neither
+needs Guile, a display or a settings file:
+
+#+begin_src sh
+gagn --list-widgets
+gagn --describe-widget weather
+#+end_src
+
+=--describe-widget= prints the kind's size and cadence, every option it reads,
+the type and default of each, and the common options every card takes.  The
+same table is what =--check= measures the file against, so the documentation
+and the validator cannot drift apart.
 
 ** The Scheme theme
 
@@ -782,6 +886,13 @@ were configured from: =widgets-settings.ini= when the program read its own
 It lives under =$XDG_STATE_HOME/whelk/= (or =~/.local/state/whelk/=), which is
 what lets a card placed before the split keep its place.
 
+A card's position and its own visibility are stored under its id: =#:id= when
+the settings file named one, and =widget-<kind>-<index>= otherwise.  That is
+why naming ids matters once cards come and go: an index moves when the list
+does.  =widgets-<stem>.ini= also remembers which cards were hidden; deleting
+the file is the documented reset that puts every card back where the settings
+file says and shows all of them again.
+
 ** Names kept on purpose
 
 The GTK application id became =org.jointhefreeworld.gagn=, but three things
@@ -832,6 +943,9 @@ The rest of the contract:
 - Guile is global and thread-affine: exactly one runtime per process, started
   on the main thread.  =gagn::guile::Guile= is that runtime and
   =gagn::theme::scheme_paths= is the one resolver for the modules.
+- =gagn::catalogue= is the kind table a host can read without a display:
+  =KINDS=, =options(kind)=, =describe(name)= and =check(cards)=, the same table
+  the CLI prints and the validator walks.
 
 [[file:docs/widgets.org][docs/widgets.org]] is the engine's map: the data, the readers, the skin, the
 control socket and the theme, module by module.
@@ -844,6 +958,8 @@ control socket and the theme, module by module.
 | =no gagn is running (no control socket at …)= | The program is not running, or it is running as another user |
 | =the theme could not be read= on stderr | The theme file raised; the built-in theme is used instead |
 | A settings file that draws nothing | Every row needs a kind; a row that is not a card is left out.  =--print-cards= says which rows survived |
+| An option seems ignored | =gagn --check= names the key and suggests the one it meant; =--describe-widget KIND= lists the real ones |
+| A card will not come back | It was hidden from its =⋮= menu or with =--hide-widget=.  =gagn --widgets= lists it, =gagn --show-widget ID= shows it |
 | =an error this program does not know= | A =widgets.json= with a version other than 1 |
 | =(gagn config)= or =(gagn theme)= is not found | The Scheme modules are not on the load path: =GAGN_SCHEME_DIR= names a module tree, a debug build finds the checkout, and an install puts them under =share/guile/site/3.0= |
 | Cards are flat and blurless | The compositor needs a layer rule matching the =whelk-widget= namespace; the frost section above has the rules |
@@ -858,8 +974,9 @@ desktop is never disturbed by a bad file.
 | =src/main.rs= | the =gagn= program: flags, the GTK application, the source order, the config watch, the signals |
 | =src/document.rs= | =widgets.json= (and the alists =(gagn config)= writes) decoded into cards and a skin, and the theme read from Scheme |
 | =src/settings.rs= | the settings file: its path, its Scheme load path, and the snapshot it decodes into |
-| =src/control.rs= | the per-user control socket: =toggle=, =show= and =hide=, one line each way |
-| =src/widgets.rs= | the kind catalogue, geometry, pure readings and the typed config |
+| =src/control.rs= | the per-user control socket: the desktop verbs, the per-widget verbs and a listing, one line each way |
+| =src/catalogue.rs= | what every kind is and which options it reads: the sizes, cadences, defaults, descriptions and the checker |
+| =src/widgets.rs= | geometry, pure readings, ids and the typed config |
 | =src/desktopwidgets.rs= | the GTK surfaces, drag, timers and the manager |
 | =src/widgetstate.rs= | the placement and per-widget state file |
 | =src/batterybar.rs=, =src/cpubar.rs=, =src/memorybar.rs= | the system readings |
@@ -924,7 +1041,7 @@ runtime.  A test that needs Scheme goes there.
 
 ** Good first contributions
 
-- A card kind you miss.  =src/widgets.rs= has the catalogue and the size table;
+- A card kind you miss.  =src/catalogue.rs= has the kind table and its options;
   =scheme/gagn/config.scm= has one constructor line per kind.
 - A reader for a service the cards already understand but you would like to
   point at a different endpoint.

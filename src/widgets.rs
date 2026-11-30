@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 
 use gtk4 as gtk;
 
+use crate::catalogue;
 use crate::format;
 use crate::json::Json;
 use crate::mpris::{self, Reading};
@@ -69,6 +70,24 @@ impl ModuleSpec {
     pub fn boolean(&self, key: &str) -> Option<bool> {
         match self.options.get(key) {
             Some(SchemeValue::Bool(value)) => Some(*value),
+            _ => None,
+        }
+    }
+
+    /// A value read as text, with a number written the way a coordinate is
+    /// written in a settings file: `#:latitude 52.52` is the same place as
+    /// `#:latitude "52.52"`, and a whole number loses its `.0`.
+    pub fn scalar(&self, key: &str) -> Option<String> {
+        match self.options.get(key) {
+            Some(SchemeValue::Text(value) | SchemeValue::Symbol(value)) => Some(value.clone()),
+            Some(SchemeValue::Integer(value)) => Some(value.to_string()),
+            Some(SchemeValue::Number(value)) if value.is_finite() => {
+                if value.fract() == 0.0 {
+                    Some(format!("{value:.0}"))
+                } else {
+                    Some(value.to_string())
+                }
+            }
             _ => None,
         }
     }
@@ -422,71 +441,20 @@ pub enum WidgetKind {
 }
 
 impl WidgetKind {
+    /// The kind a settings file names, its aliases included.  The catalogue
+    /// owns the list, so a kind is renamed in one place.
     pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "clock" => Some(Self::Clock),
-            "calendar" => Some(Self::Calendar),
-            "weather" => Some(Self::Weather),
-            "battery" => Some(Self::Battery),
-            "notes" => Some(Self::Notes),
-            "reminders" => Some(Self::Reminders),
-            "world-clock" => Some(Self::WorldClock),
-            "stocks" => Some(Self::Stocks),
-            "now-playing" | "music" => Some(Self::NowPlaying),
-            "visualizer" | "spectrum" => Some(Self::Visualizer),
-            "media" | "media-controls" => Some(Self::Media),
-            "photos" => Some(Self::Photos),
-            "files" => Some(Self::Files),
-            "news" => Some(Self::News),
-            "system" => Some(Self::System),
-            "custom" => Some(Self::Custom),
-            _ => None,
-        }
+        catalogue::kind(name).map(|info| info.kind)
     }
 
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Clock => "clock",
-            Self::Calendar => "calendar",
-            Self::Weather => "weather",
-            Self::Battery => "battery",
-            Self::Notes => "notes",
-            Self::Reminders => "reminders",
-            Self::WorldClock => "world-clock",
-            Self::Stocks => "stocks",
-            Self::NowPlaying => "now-playing",
-            Self::Visualizer => "visualizer",
-            Self::Media => "media",
-            Self::Photos => "photos",
-            Self::Files => "files",
-            Self::News => "news",
-            Self::System => "system",
-            Self::Custom => "custom",
-        }
+        catalogue::info(self).name
     }
 
-    /// The standard size this kind's card gets, from `%widget-sizes` in
-    /// `(whelk state)`.  A kind of the configuration's own
-    /// gets the generic card size.
+    /// The standard size this kind's card gets.  The catalogue is the one
+    /// table: a kind has one standard size and every family scales it.
     pub fn standard_size(self) -> (i32, i32) {
-        match self {
-            Self::Clock => (220, 240),
-            Self::Calendar => (340, 330),
-            Self::Weather => (340, 220),
-            Self::Battery => (240, 180),
-            Self::Notes => (340, 260),
-            Self::Reminders => (340, 300),
-            Self::WorldClock => (260, 260),
-            Self::Stocks => (340, 280),
-            Self::NowPlaying => (340, 220),
-            Self::Visualizer => (360, 220),
-            Self::Media => (360, 260),
-            Self::Photos => (280, 260),
-            Self::Files => (320, 260),
-            Self::News => (340, 300),
-            Self::System => (280, 280),
-            Self::Custom => (320, 220),
-        }
+        catalogue::info(self).size
     }
 
     /// The size this kind takes in FAMILY.
@@ -495,67 +463,18 @@ impl WidgetKind {
     }
 
     pub fn default_title(self) -> &'static str {
-        match self {
-            Self::Clock => "Clock",
-            Self::Calendar => "Calendar",
-            Self::Weather => "Weather",
-            Self::Battery => "Batteries",
-            Self::Notes => "Notes",
-            Self::Reminders => "Reminders",
-            Self::WorldClock => "World Clock",
-            Self::Stocks => "Stocks",
-            Self::NowPlaying => "Now Playing",
-            Self::Visualizer => "Visualizer",
-            Self::Media => "Media",
-            Self::Photos => "Photos",
-            Self::Files => "Files",
-            Self::News => "News",
-            Self::System => "System",
-            Self::Custom => "Widget",
-        }
+        catalogue::info(self).title
     }
 
     /// The glyph the card's header wears.
     pub fn glyph(self) -> &'static str {
-        match self {
-            Self::Clock => "◷",
-            Self::Calendar => "▦",
-            Self::Weather => "☁",
-            Self::Battery => "▮",
-            Self::Notes => "✎",
-            Self::Reminders => "☑",
-            Self::WorldClock => "⊕",
-            Self::Stocks => "↗",
-            Self::NowPlaying => "♫",
-            Self::Visualizer => "≋",
-            Self::Media => "⏯",
-            Self::Photos => "◫",
-            Self::Files => "▤",
-            Self::News => "≣",
-            Self::System => "⚙",
-            Self::Custom => "◌",
-        }
+        catalogue::info(self).glyph
     }
 
-    /// The refresh cadence the C module starts with.  Zero means the card is
+    /// The refresh cadence the kind starts with.  Zero means the card is
     /// painted once and has no timer.
     pub fn interval(self) -> u32 {
-        match self {
-            Self::Clock => 1,
-            Self::Calendar => 60,
-            Self::Weather => 1800,
-            Self::Battery => 30,
-            Self::Notes | Self::Reminders => 0,
-            Self::WorldClock => 30,
-            Self::Stocks | Self::Custom => 300,
-            Self::NowPlaying => 5,
-            Self::Visualizer => 0,
-            Self::Media => 1,
-            Self::Photos => 30,
-            Self::Files => 60,
-            Self::News => 1800,
-            Self::System => 5,
-        }
+        catalogue::info(self).interval
     }
 }
 
@@ -574,6 +493,17 @@ pub struct WidgetConfig {
     pub size: SizeFamily,
     /// The edge the card is pinned to.
     pub anchor: Anchor,
+    /// Placement values the row carried but this reader had to fall back
+    /// from.  `--check` prints them: a typo in `#:anchor` moves a card, and the
+    /// decoded config alone no longer remembers what was written.
+    pub notes: Vec<WidgetNote>,
+}
+
+/// One placement or shape value that was written but not used as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WidgetNote {
+    pub key: &'static str,
+    pub message: String,
 }
 
 impl WidgetConfig {
@@ -606,6 +536,7 @@ impl WidgetConfig {
             },
             size: SizeFamily::Medium,
             anchor: Anchor::TopLeft,
+            notes: Vec::new(),
         }
     }
 
@@ -646,34 +577,105 @@ impl WidgetConfig {
         let mut size = SizeFamily::Medium;
         let mut anchor = Anchor::TopLeft;
         let mut options = std::collections::BTreeMap::new();
+        let mut notes = Vec::new();
 
         for (key, value) in entries {
             match key.as_str() {
                 "kind" => kind = value_text(value),
-                "x" => x = value_int(value).unwrap_or(x),
-                "y" => y = value_int(value).unwrap_or(y),
-                "width" => width = value_int(value),
-                "height" => height = value_int(value),
-                "monitor" => monitor = value_text(value).unwrap_or(monitor),
-                "size" => {
-                    size = value_text(value)
-                        .as_deref()
-                        .and_then(SizeFamily::from_name)
-                        .unwrap_or(SizeFamily::Medium);
-                }
-                "anchor" => {
-                    anchor = value_text(value)
-                        .as_deref()
-                        .and_then(Anchor::from_name)
-                        .unwrap_or(Anchor::TopLeft);
-                }
-                "options" => {
-                    if let SchemeValue::Alist(values) = value {
+                "x" => match value_int(value) {
+                    Some(value) => x = value,
+                    None => notes.push(WidgetNote {
+                        key: "x",
+                        message: "x wants a whole number; the default is used".to_owned(),
+                    }),
+                },
+                "y" => match value_int(value) {
+                    Some(value) => y = value,
+                    None => notes.push(WidgetNote {
+                        key: "y",
+                        message: "y wants a whole number; the default is used".to_owned(),
+                    }),
+                },
+                "width" => match value_int(value) {
+                    Some(value) => width = Some(value),
+                    None => notes.push(WidgetNote {
+                        key: "width",
+                        message: "width wants a whole number; the kind's size is used".to_owned(),
+                    }),
+                },
+                "height" => match value_int(value) {
+                    Some(value) => height = Some(value),
+                    None => notes.push(WidgetNote {
+                        key: "height",
+                        message: "height wants a whole number; the kind's size is used".to_owned(),
+                    }),
+                },
+                "monitor" => match value_text(value) {
+                    Some(value) => monitor = value,
+                    None => notes.push(WidgetNote {
+                        key: "monitor",
+                        message: "monitor wants a connector name; the default output is used"
+                            .to_owned(),
+                    }),
+                },
+                "size" => match value_text(value).as_deref().and_then(SizeFamily::from_name) {
+                    Some(value) => size = value,
+                    None => notes.push(WidgetNote {
+                        key: "size",
+                        message: "size is not a family; medium is used (small, medium or large)"
+                            .to_owned(),
+                    }),
+                },
+                "anchor" => match value_text(value).as_deref().and_then(Anchor::from_name) {
+                    Some(value) => anchor = value,
+                    None => notes.push(WidgetNote {
+                        key: "anchor",
+                        message: "anchor is not an edge; top-left is used (top-left, top, \
+                                  top-right, left, center, right, bottom-left, bottom, bottom-right)"
+                            .to_owned(),
+                    }),
+                },
+                "options" => match value {
+                    SchemeValue::Alist(values) => {
                         options = values.iter().cloned().collect();
                     }
-                }
+                    // The Scheme constructor writes an empty option set as
+                    // `'()`, which arrives as an empty list; it is the same
+                    // thing as an empty alist.
+                    SchemeValue::List(values) if values.is_empty() => {}
+                    SchemeValue::Bool(false) | SchemeValue::Other => {}
+                    _ => notes.push(WidgetNote {
+                        key: "options",
+                        message: "options wants an alist; the kind's defaults are used".to_owned(),
+                    }),
+                },
                 _ => {}
             }
+        }
+
+        if x < 0 {
+            notes.push(WidgetNote {
+                key: "x",
+                message: "x is negative; the card starts at 0".to_owned(),
+            });
+        }
+        if y < 0 {
+            notes.push(WidgetNote {
+                key: "y",
+                message: "y is negative; the card starts at 0".to_owned(),
+            });
+        }
+        if width.is_some_and(|width| width < MIN_SIZE) {
+            notes.push(WidgetNote {
+                key: "width",
+                message: format!("width is smaller than {MIN_SIZE}; the card is {MIN_SIZE} wide"),
+            });
+        }
+        if height.is_some_and(|height| height < MIN_SIZE) {
+            notes.push(WidgetNote {
+                key: "height",
+                message: format!("height is smaller than {MIN_SIZE}; the card is {MIN_SIZE} tall"),
+            });
         }
 
         let mut card = Self::new(
@@ -696,6 +698,8 @@ impl WidgetConfig {
             card.size = size;
         }
 
+        card.notes = notes;
+
         Some(card.anchored(anchor))
     }
 
@@ -703,10 +707,21 @@ impl WidgetConfig {
         WidgetKind::from_name(&self.spec.kind)
     }
 
-    /// The runtime identity of the card: its kind and the index it was built
-    /// at, which is what the state file keys a position under.
+    /// The runtime identity of the card: the `#:id` the settings file gave it,
+    /// or its kind and the index it was built at.
+    ///
+    /// The state file keys a position and a reminder's ticks under this, so an
+    /// explicit id is what keeps a card's place when another card is added
+    /// above it.  The id is sanitised to the characters a GKeyFile key can
+    /// carry: letters, digits, `-` and `_`.
     pub fn id(&self, index: usize) -> String {
-        format!("widget-{}-{index}", self.spec.kind)
+        self.explicit_id()
+            .unwrap_or_else(|| format!("widget-{}-{index}", self.spec.kind))
+    }
+
+    /// The `#:id` a settings file named, when it named one that can be stored.
+    pub fn explicit_id(&self) -> Option<String> {
+        self.spec.text("id").as_deref().and_then(widget_id)
     }
 
     /// The CSS class every card of this kind wears.
@@ -815,6 +830,55 @@ pub const FALLBACK_AREA: Area = Area {
 
 pub fn clamp_into(x: i32, y: i32, width: i32, height: i32, area: Area) -> (i32, i32) {
     crate::widgetstate::clamp(x, y, width, height, area.width, area.height)
+}
+
+/// A card id in the characters the state file's keys can carry.
+///
+/// A GKeyFile key is `group/key`, and a placement is `id@monitor`, so a `.`
+/// or an `@` in an id would silently move two cards' state onto one key.  An
+/// id is therefore letters, digits, `-` and `_`; anything else becomes `-`, and
+/// an id with nothing usable in it is no id at all.
+pub fn widget_id(raw: &str) -> Option<String> {
+    let mut id = String::with_capacity(raw.len());
+
+    for character in raw.chars() {
+        if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
+            id.push(character);
+        } else {
+            id.push('-');
+        }
+    }
+
+    let id = id.trim_matches('-').to_owned();
+
+    (!id.is_empty()).then_some(id)
+}
+
+/// Every card's id, with a repeated `#:id` made unique.
+///
+/// Two cards cannot share a state key: the second one's position would move the
+/// first.  The first keeps the id its settings file wrote and the next becomes
+/// `id-2`, `id-3` and so on, in configuration order, which is the same order
+/// every rebuild sees.
+pub fn unique_ids(configs: &[WidgetConfig]) -> Vec<String> {
+    let mut used = std::collections::BTreeSet::new();
+
+    configs
+        .iter()
+        .enumerate()
+        .map(|(index, config)| {
+            let base = config.id(index);
+            let mut id = base.clone();
+            let mut suffix = 2;
+
+            while !used.insert(id.clone()) {
+                id = format!("{base}-{suffix}");
+                suffix += 1;
+            }
+
+            id
+        })
+        .collect()
 }
 
 /// Where a drag has moved a card to: the snapped pointer offset from where the
@@ -941,6 +1005,10 @@ impl Reminders {
 
 /// The spellings a done reminder accepts.
 const DONE_MARKERS: [&str; 4] = ["[x] ", "[X] ", "x ", "X "];
+/// The spellings of an explicit open box.  They are not done markers, but the
+/// card strips them too: a pasted Markdown task list should read as words, not
+/// as `[ ]` in front of every row.
+const OPEN_MARKERS: [&str; 2] = ["[ ] ", "[] "];
 
 /// Whether a reminder item is marked done.  The card accepts the Markdown and
 /// the plain spellings.
@@ -952,12 +1020,21 @@ pub fn reminder_done(text: &str) -> bool {
 /// every spelling, so `x water the plants` loses its first two letters; this
 /// one strips the marker it matched.
 pub fn reminder_text(text: &str) -> &str {
-    done_marker(text).map_or(text, |rest| rest)
+    done_marker(text)
+        .or_else(|| open_marker(text))
+        .map_or(text, |rest| rest)
 }
 
 /// The item after its marker, when it has one.
 fn done_marker(text: &str) -> Option<&str> {
     DONE_MARKERS
+        .into_iter()
+        .find_map(|marker| text.strip_prefix(marker))
+}
+
+/// The item after an explicit open box.
+fn open_marker(text: &str) -> Option<&str> {
+    OPEN_MARKERS
         .into_iter()
         .find_map(|marker| text.strip_prefix(marker))
 }

@@ -28,6 +28,9 @@ pub const GRID: i32 = 8;
 const POSITION_GROUP: &str = "positions";
 const STATE_GROUP: &str = "state";
 
+/// The state key a widget's own visibility lives under.
+pub const HIDDEN_STATE_KEY: &str = "hidden";
+
 /// The state file for the widgets a settings file describes:
 /// `$XDG_STATE_HOME/whelk/widgets-<settings-stem>.ini`, or
 /// `~/.local/state/whelk/...` when `XDG_STATE_HOME` is unset.  A settings path
@@ -216,6 +219,94 @@ pub fn save_position_for(path: &Path, id: &str, monitor: Option<&str>, x: i32, y
 
     file.set_string(POSITION_GROUP, id, &value);
     save(path, &file)
+}
+
+/// Forget where a widget was placed, monitor-less: the card goes back to the
+/// place its settings file gives it.
+pub fn forget_position(path: &Path, id: &str) -> bool {
+    forget_position_for(path, id, None)
+}
+
+/// Forget every saved placement of a widget: the monitor-less fallback and
+/// every monitor it has a drag saved for, not only the current one.
+///
+/// A card that moves to a monitor it once lived on would otherwise jump back
+/// to where it was dragged then, which is the one thing "reset position" says
+/// it will not do.
+pub fn forget_position_for(path: &Path, id: &str, monitor: Option<&str>) -> bool {
+    let Some(file) = load(path) else {
+        return false;
+    };
+
+    if let Some(monitor) = monitor
+        && !monitor.is_empty()
+        && monitor != "default"
+    {
+        let _ = file.remove_key(POSITION_GROUP, &position_key(id, Some(monitor)));
+    }
+
+    let _ = file.remove_key(POSITION_GROUP, id);
+
+    // `save_position_for` writes a companion `id@monitor` key beside the
+    // fallback.  Reset means every one of them, not just today's monitor.
+    let prefix = format!("{id}@");
+
+    if let Ok(keys) = file.keys(POSITION_GROUP) {
+        for key in keys {
+            let key = key.as_str();
+
+            if key.starts_with(&prefix) {
+                let _ = file.remove_key(POSITION_GROUP, key);
+            }
+        }
+    }
+
+    save(path, &file)
+}
+
+/// Whether a widget was hidden with its own menu or a `hide-widget` verb.  A
+/// missing key is a shown card: a state file written before widgets could be
+/// hidden draws the whole desktop.
+pub fn hidden(path: &Path, id: &str) -> bool {
+    get(path, id, HIDDEN_STATE_KEY).as_deref() == Some("1")
+}
+
+/// Remember, or forget, one widget's own visibility.  This is runtime state,
+/// like a drag: the settings file still describes the card, and a `show-widget`
+/// verb puts it back.
+pub fn set_hidden(path: &Path, id: &str, hidden: bool) -> bool {
+    set(path, id, HIDDEN_STATE_KEY, hidden.then_some("1"))
+}
+
+/// Forget every widget's own hidden flag, including ids in the state file that
+/// are not part of the desktop being drawn right now.  Returns how many flags
+/// were removed.
+///
+/// A card that is absent because its kind failed to build, or because the
+/// settings file has not been saved since it was removed, still has a key in
+/// the file.  `show-all-widgets` promises every card back, so it has to clear
+/// those too, not only the cards that happen to be on screen.
+pub fn clear_hidden(path: &Path) -> usize {
+    let Some(file) = load(path) else {
+        return 0;
+    };
+    let suffix = format!(".{HIDDEN_STATE_KEY}");
+    let mut removed = 0;
+
+    if let Ok(keys) = file.keys(STATE_GROUP) {
+        for key in keys {
+            if key.as_str().ends_with(&suffix) {
+                let _ = file.remove_key(STATE_GROUP, key.as_str());
+                removed += 1;
+            }
+        }
+    }
+
+    if removed > 0 {
+        save(path, &file);
+    }
+
+    removed
 }
 
 /// Read one string of per-widget state.
