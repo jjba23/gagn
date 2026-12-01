@@ -8,30 +8,68 @@
 #+attr_html: :width 100%
 [[file:docs/gagn-banner.svg]]
 
-#+caption: Clock, calendar, photos, notes, world clock and reminders over a quiet wallpaper.
-#+attr_html: :width 100%
-[[file:docs/desktop.png]]
-
 [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk4.svg]] [[./badges/guile-3.0.svg]] [[./badges/wayland-layer-shell.svg]]
 [[./badges/nix-recipe.svg]] [[./badges/guix-recipe.svg]]
 
+#+caption: Seven cards doing their job: a ticking clock, a running pomodoro, a pad of command buttons, a calendar, storage bars, a slideshow and a checklist.
+#+attr_html: :width 100%
+[[file:docs/demo.gif]]
+
 =gagn= draws floating desktop widget cards on a Wayland desktop: a clock, the
-weather, a note, your batteries, whatever earns its place on the screen.  You
-describe the cards in Scheme, save the file, and the desktop redraws.  There is
-no shell to host them, no daemon to configure and no GUI to click through.
+weather, a focus timer, the buttons you press a hundred times a day, whatever
+earns its place on the screen.  You describe the cards in Scheme, save the
+file, and the desktop redraws.  There is no shell to host them, no daemon to
+configure and no GUI to click through.
 
 #+begin_quote
 *gagn* /ɡaɣn/ — Old Norse for *gain*, *benefit*, *use*; the useful thing you
 keep within reach.
 #+end_quote
 
+* The five-second version
+
 | *What* | Layer-shell widget cards: nineteen kinds, drawn by one small program |
 | *Who*  | People on Wayland (niri, Hyprland, Sway, River, …) who would like their desktop to be informative without becoming a cockpit |
 | *Why*  | Because a widget is a thing you look at, not a thing you administer — so its configuration is a file you can read and a save is all it takes |
 | *Cost* | One process, one settings file you already know how to edit, and nothing else to install |
 
-If you have fifteen seconds rather than five, [[*Quick start][jump to the quick start]]:
-a dozen lines of Scheme and you have cards.
+If you already have gagn installed, [[*Quick start][jump straight to the quick start]]:
+a dozen lines of Scheme and you have cards.  If you do not, [[*Install][install it]]
+first; on most distributions it is one package and one command.
+
+gagn is at 0.7: nineteen kinds, one process, and a test suite that runs without
+a display.  It is a program, not a framework — if it breaks your desktop, that
+is a bug worth reporting, and the smallest settings file that shows it is
+usually the whole bug report.
+
+** Why you will like it
+
+- *A desktop, not a cockpit.*  Every card is a thing you read at a glance and
+  then look away from.  No panels to arrange, no dock to learn, no second
+  window manager.
+- *Configuration you can read.*  =~/.config/gagn/settings.scm= is Scheme, and it
+  is watched: save it and the cards come back in their new clothes, with no
+  restart and nothing to reload.
+- *Cards you can actually use.*  A pomodoro you start and pause, buttons that
+  run your commands, a slideshow you step, a checklist you tick, a calendar you
+  page through — not pictures of controls.
+- *One shape, one look.*  Every card shares the frosted-glass material, the
+  rounded stage and the palette you chose; a compositor rule can blur what is
+  behind them.
+- *Honest and small.*  One process, no daemon, no D-Bus service, no second
+  configuration format to keep in step, and every reading comes from
+  =/proc=, =/sys= or one asynchronous request.
+
+** Where to look
+
+- [[*Features][Features]] — what the cards are, and what they can do.
+- [[*Install][Install]] — Guix, Nix, Debian, Void, Arch, an RPM, or a checkout.
+- [[*Quick start][Quick start]] — a working desktop in sixty seconds.
+- [[*Configuration][Configuration]] — the settings file, the skin, the frost and every kind's options.
+- [[*Recipes][Recipes]] — the cards people actually put on their screens.
+- [[*Questions people ask][Questions people ask]] — GNOME, blur, Scheme, and what happens to your file.
+- [[*Troubleshooting][Troubleshooting]] — when something does not draw.
+- [[*Contributing][Contributing]] — yes, please.
 
 * Why "gagn"?
 
@@ -52,6 +90,10 @@ out loud, which the old one was not, for most of the world.
 Skål.
 
 * Features
+
+Everything below is one small program and one settings file.  The sections are
+in the order a new desktop is built: what the cards are, what they do when you
+touch them, where they sit, and how they are described.
 
 ** Nineteen kinds of card
 
@@ -130,6 +172,10 @@ The cards are not pictures of controls.  What looks like a button is one:
 - Every card is a plain GTK4 widget with stable =whelk-widget-*= CSS classes,
   so your own stylesheet can reach anything.
 
+#+caption: Clock, calendar, photos, notes, world clock and reminders over a quiet wallpaper — the built-in material, one shape and one palette.
+#+attr_html: :width 100%
+[[file:docs/desktop.png]]
+
 ** Local control, no bus
 
 - =SIGUSR1= flips the cards.
@@ -149,7 +195,24 @@ The cards are not pictures of controls.  What looks like a button is one:
 - A save only rebuilds what changed, so it does not restart a note's file
   watch or a player's MPRIS subscription.
 
-* Requirements
+* Install
+
+gagn is one binary and two Scheme modules.  Every path below ends with =gagn=
+on your =$PATH= and =config.scm= and =theme.scm= where gagn looks for them.
+
+Pick the one that matches your machine:
+
+| Your machine         | The way in                                                        |
+|----------------------+-------------------------------------------------------------------|
+| Guix                 | =guix time-machine --channels=channels.scm -- build -f guix.scm=    |
+| Nix                  | =nix-build -E 'with import <nixpkgs> {}; callPackage ./default.nix {}'= |
+| Debian, Ubuntu       | =packaging/debian= — a =dpkg-buildpackage= source package           |
+| Void Linux           | =packaging/voidlinux/template= — an =xbps-src= template            |
+| Arch Linux           | =packaging/arch/PKGBUILD= — a =makepkg= recipe                     |
+| openSUSE, Fedora     | =packaging/opensuse/gagn.spec= — a plain RPM spec                  |
+| Any, from a checkout | =scripts/install.sh --prefix=/usr/local=                            |
+
+** What you need
 
 | What                | Why                                                       |
 |---------------------+-----------------------------------------------------------|
@@ -162,12 +225,8 @@ The cards are not pictures of controls.  What looks like a button is one:
 
 Reading a card needs nothing extra beyond the usual tools: =cava= for the
 visualizer, an MPRIS player for Now Playing, and a network for weather, stocks
-and news.
-
-* Install
-
-Pick whichever of these matches your machine; they all end with a =gagn= on
-your =$PATH= and the two Scheme modules where =gagn= looks for them.
+and news.  A card whose reading this machine cannot offer hides itself instead
+of failing, so a desktop without a battery or a player still draws.
 
 ** Guix
 
@@ -205,10 +264,10 @@ sudo apt install cargo rustc pkg-config libgtk-4-dev libgtk4-layer-shell-dev \
                  guile-3.0-dev libwayland-dev libglib2.0-dev
 
 ln -s packaging/debian debian
-dpkg-buildpackage -b -uc -us       # -> ../gagn_0.7.0-1_amd64.deb
+dpkg-buildpackage -b -uc -us       # -> ../gagn_0.7.1-1_amd64.deb
 rm debian
 
-sudo apt install ../gagn_0.7.0-1_amd64.deb
+sudo apt install ../gagn_0.7.1-1_amd64.deb
 #+end_src
 
 Two caveats, both about the toolchain rather than about gagn: the crate needs
@@ -270,8 +329,8 @@ source directory, so make one from the tag:
 #+begin_src sh
 topdir=$(mktemp -d)
 mkdir -p "$topdir/SOURCES"
-git archive --format=tar.gz --prefix=gagn-0.7.0/ \
-    -o "$topdir/SOURCES/gagn-0.7.0.tar.gz" HEAD
+git archive --format=tar.gz --prefix=gagn-0.7.1/ \
+    -o "$topdir/SOURCES/gagn-0.7.1.tar.gz" HEAD
 rpmbuild -bb --define "_topdir $topdir" packaging/opensuse/gagn.spec
 #+end_src
 
@@ -361,20 +420,26 @@ and =GAGN_SCHEME_DIR= overrides both.
 ** Check that it arrived
 
 #+begin_src sh
-gagn --version            # gagn 0.7.0
+gagn --version            # gagn 0.7.1
 gagn --print-cards        # the cards your settings describe, no display needed
 #+end_src
 
 * Quick start
 
-Sixty seconds, no compositor restart:
+Sixty seconds, no compositor restart.  You need gagn installed (see
+[[*Install][Install]]) and a Wayland session whose compositor speaks
+=wlr-layer-shell=; a compositor that starts =gagn= for you is a nice touch but
+not required.
+
+First, make a file.  It lives at =~/.config/gagn/settings.scm=, and gagn
+creates the directory for you if it is missing:
 
 #+begin_src sh
 mkdir -p ~/.config/gagn
 $EDITOR ~/.config/gagn/settings.scm
 #+end_src
 
-Put this in the file:
+Second, say what the cards are.  Paste this and save:
 
 #+begin_src scheme
 (use-modules (gagn config))
@@ -389,7 +454,7 @@ Put this in the file:
                 #:forecast-days 3)))
 #+end_src
 
-Then start it:
+Third, start it.
 
 #+begin_src sh
 gagn
@@ -397,13 +462,24 @@ gagn
 
 A clock and the weather appear at the top-left of your screen.  Drag either by
 its grip; the place it lands is remembered.  Edit the file, save it, and the
-cards come back in their new clothes — no restart.
+cards come back in their new clothes — no restart, no reload, nothing to
+announce.
 
-Not on the desktop yet?  =gagn --print-cards= tells you what the file decoded
-into, without needing a compositor at all:
+That is the whole loop.  Everything below is the same loop with more words.
+
+** If nothing appears
+
+Start with the file rather than the display: =gagn --print-cards= shows what
+your settings decoded into, with no compositor at all, and =gagn --check=
+measures it against the catalogue and names a typo:
+
+#+begin_src sh
+gagn --print-cards
+gagn --check
+#+end_src
 
 #+begin_example
-gagn 0.7.0 · /home/joe/.config/gagn/settings.scm
+gagn 0.7.1 · /home/joe/.config/gagn/settings.scm
 skin foreground=none background=#181b22 accent=#7aa2f7 border_color=rgba(255, 255, 255, 0.09) radius=14 opacity=0.92 blur=20 shine=0.3 reflection=0.1 flare=0.4 font=none font_size=none frost=off
 2 card(s)
 card 0: clock (widget-clock-0) at (40, 64) 220x240 on default, size medium, anchor top-left
@@ -421,9 +497,20 @@ Each card's id is what its saved position and its own visibility are keyed by;
 name one with =#:id= when you want it to keep its place while cards above it
 come and go.
 
-That is the whole loop.  Everything below is the same loop with more words.
+Three more things a new desktop usually wants:
+
+- =gagn --list-widgets= and =gagn --describe-widget KIND= are the catalogue,
+  with every option and its default, and neither needs a display.
+- A card's =⋮= menu has =Refresh now=, =Reset position= and =Hide this
+  widget=; =gagn --widgets= lists the cards the running program is drawing.
+- The [[*Troubleshooting][troubleshooting table]] has the three or four things that usually go wrong.
 
 * Using it
+
+The rest of this page is the manual: the flags, the verbs, the settings
+language and every option a card reads.  None of it is required reading to get
+a desktop — the [[*Quick start][quick start]] is enough — but it is the part
+worth coming back to when you want a card to do something new.
 
 ** Options
 
@@ -872,7 +959,7 @@ gagn --check --config ~/.config/gagn/settings.scm
 #+end_src
 
 #+begin_example
-gagn 0.7.0 · /home/joe/.config/gagn/settings.scm
+gagn 0.7.1 · /home/joe/.config/gagn/settings.scm
 card 0: clock (home-clock) at (40, 64) 220x240 on default, size medium, anchor top-left
 card 1: weather (widget-weather-1) at (40, 320) 340x220 on default, size medium, anchor top-left
 2 card(s)
@@ -928,6 +1015,74 @@ function: =GAGN_SCHEME_DIR= points the loader at a development or staged module
 tree, debug builds also find the checkout, and a release install looks in
 =<prefix>/share/guile/site/3.0= and =/usr/share/guile/site/3.0=.  The working
 directory is never one of them.
+
+* Recipes
+
+Six desktops people actually run.  Each one is a complete =(gagn! ...)= call
+you can paste into =settings.scm= and edit from there; the ids are what keep a
+card's place and its own visibility while the others come and go.
+
+** A focus timer, and the buttons you press all day
+
+#+begin_src scheme
+(gagn!
+ #:skin (skin #:background "rgba(24, 26, 32, 0.62)" #:radius 14
+              #:frost (frost #:enabled #t #:tint "#101418" #:opacity 0.55))
+ #:widgets
+ (list (pomodoro #:id "focus" #:x 40 #:y 64 #:focus 50 #:break 10 #:rounds 2)
+       (actions  #:id "pad"   #:x 360 #:y 64 #:columns 2
+                 #:actions "Lock=swaylock -f,Screenshot=grim ~/Pictures/shot.png,Editor=foot,Notes=foot -e notes")))
+#+end_src
+
+The timer starts paused: press =Start= when you sit down.  The pad is four
+commands you already know by heart, one click away.
+
+** How much room is left
+
+#+begin_src scheme
+(disk #:id "storage" #:x 40 #:y 340 #:mounts "/,/home" #:limit 2)
+#+end_src
+
+Two mounts, a bar each, red past 90%.  Drop =#:mounts= and the card reads =/=.
+
+** The clock, and the weather where you are
+
+#+begin_src scheme
+(clock   #:id "clock"  #:x 40 #:y 64 #:style 'digital #:show-seconds? #f)
+(weather #:id "berlin" #:x 40 #:y 320 #:location "Berlin"
+         #:latitude 52.52 #:longitude 13.4 #:units "metric" #:forecast-days 3)
+#+end_src
+
+** A note that follows a file, and a checklist beside it
+
+#+begin_src scheme
+(notes     #:id "todo"  #:x 400 #:y 64 #:file "/home/you/todo.md" #:title "Todo")
+(reminders #:id "today" #:x 760 #:y 64 #:items "Water the plants,Read the manual,Call mum")
+#+end_src
+
+Saving =todo.md= updates the note within thirty seconds; ticking a reminder
+saves it to the state file, never to your settings.
+
+** A slideshow in the corner
+
+#+begin_src scheme
+(photos #:id "photos" #:x 24 #:y 24 #:anchor 'bottom-right
+        #:width 320 #:height 300 #:path "/home/you/Pictures" #:interval 20)
+#+end_src
+
+Anchored to the corner, so it keeps that corner on any screen; =‹=, =⏸= and
+=>= step it, and the wheel does too.
+
+** One card per monitor
+
+#+begin_src scheme
+(clock #:id "left"  #:x 40 #:y 64 #:monitor "DP-1")
+(clock #:id "right" #:x 40 #:y 64 #:monitor "HDMI-1" #:format "%H:%M" #:show-seconds? #f)
+#+end_src
+
+A connector name pins a card to that output; ="default"= follows the focused
+one.  The saved position is remembered per monitor, so unplugging one does not
+move the other.
 
 * Compatibility, and what was kept on purpose
 
@@ -1028,6 +1183,48 @@ The rest of the contract:
 [[file:docs/widgets.org][docs/widgets.org]] is the engine's map: the data, the readers, the skin, the
 control socket and the theme, module by module.
 
+* Questions people ask
+
+** Does it work on GNOME or KDE?
+
+The cards are layer-shell surfaces, so the compositor has to speak
+=wlr-layer-shell=.  niri, Hyprland, Sway, River, Wayfire, labwc and their
+friends do; GNOME Shell does not, so gagn will not draw there.  KDE Plasma's
+support has varied by version — if you try it, a line in the issue tracker is
+worth more than a guess here.
+
+** Do I have to know Scheme?
+
+No.  The quick start is nine lines and every key in it is optional; if you can
+edit a config file you can edit this one.  When you cannot remember an option,
+=gagn --describe-widget KIND= prints the real list and =gagn --check= names the
+typo you made.  Scheme is there for the day you want a card that does something
+the catalogue has no key for — a loop, a condition, a value from another file.
+
+** Why does nothing blur?
+
+Because no Wayland client may read what is behind it.  The blur belongs to the
+compositor, and gagn's job is the glass: the tint, the gradients, the grain and
+the hairline.  The [[*Configuration][frost section]] has the layer rules for
+niri, Hyprland and SwayFX, and the troubleshooting table names the rectangle a
+blur rule leaves behind when it is not rounded.
+
+** Is this a daemon?
+
+No.  It is one process that draws the cards and then gets out of the way: no
+D-Bus service, no session manager, no second copy per monitor.  =gagn
+--toggle=, =--show= and =--hide= talk to it over a per-user Unix socket, and
+=SIGUSR1= does the same from anywhere.
+
+** Will my settings file survive an update?
+
+Yes.  A key this build does not know is not an error: it travels into the
+card's options and the card ignores it, so a file written for a newer gagn
+still draws, and a file written for an older one keeps drawing too.  The one
+thing worth naming is the snapshot format, documented under
+[[*Compatibility, and what was kept on purpose][compatibility]], for a desktop
+that lived inside the old shell.
+
 * Troubleshooting
 
 | Symptom | What it usually is |
@@ -1082,6 +1279,13 @@ Yes, please.  This is a small project, and most of it exists because somebody
 noticed something annoying about their desktop.  Every bug report, patch,
 clearer doc sentence and screenshot of a beautiful desktop helps.
 
+You do not have to write Rust to help.  A settings file that shows something
+odd, a compositor rule that made the glass look right, a kind you miss, a
+paragraph in this README that cost you ten minutes to understand — all of it is
+a contribution.  The project is deliberately small enough that one person can
+read the whole engine in an afternoon, and that is the point: the code should
+stay something a desktop's owner can understand.
+
 ** Reporting a bug
 
 Open an issue at [[https://github.com/jjba23/gagn/issues]] and include:
@@ -1128,14 +1332,21 @@ runtime.  A test that needs Scheme goes there.
 - A reader for a service the cards already understand but you would like to
   point at a different endpoint.
 - A paragraph in this README that cost you ten minutes to understand.
-- A screenshot of your desktop, so the top of this page stops being a drawing.
+- A recipe for the [[*Recipes][Recipes]] section, or a screenshot of your own
+  desktop, so the gallery has more than one desk in it.
+- A compositor rule for a compositor this README does not name yet: the frost
+  section is only as good as the rules people have tested.
 
 * License
 
-MIT.  See [[file:LICENSE][LICENSE]] — Copyright © 2026 Josep Bigorra.
+gagn is free software, released under the [[file:LICENSE][MIT license]] —
+Copyright © 2026 Josep Bigorra.
 
-Use it, fork it, ship it in your distribution, read the source on a rainy
-afternoon.  If it keeps a card from being useless to you, it did its job.
+MIT is a short, permissive licence: use it, fork it, ship it in your
+distribution, read the source on a rainy afternoon.  There is no CLA, no
+contributor paperwork and no promise that a card will still be useful in ten
+years — only that the code stays yours to change.  If it keeps a card from
+being useless to you, it did its job.
 
 #+begin_quote
 *gagn* — Old Norse *gain*, *benefit*, *use*.  Skål.

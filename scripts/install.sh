@@ -111,6 +111,8 @@ install -Dm644 "$source_root/docs/gagn-banner.svg" \
   "$root/share/doc/gagn/docs/gagn-banner.svg"
 install -Dm644 "$source_root/docs/desktop.png" \
   "$root/share/doc/gagn/docs/desktop.png"
+install -Dm644 "$source_root/docs/demo.gif" \
+  "$root/share/doc/gagn/docs/demo.gif"
 install -Dm644 "$source_root/docs/widgets.org" \
   "$root/share/doc/gagn/widgets.org"
 install -Dm644 "$source_root/NEWS.org" \

@@ -14,7 +14,7 @@
 
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "gagn";
-  version = "0.7.0";
+  version = "0.7.1";
 
   src = lib.cleanSourceWith {
     src = ./.;
@@ -68,6 +68,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     install -Dm644 NEWS.org $out/share/doc/gagn/NEWS.org
     install -Dm644 docs/gagn-banner.svg $out/share/doc/gagn/docs/gagn-banner.svg
     install -Dm644 docs/desktop.png $out/share/doc/gagn/docs/desktop.png
+    install -Dm644 docs/demo.gif $out/share/doc/gagn/docs/demo.gif
     install -Dm644 docs/widgets.org $out/share/doc/gagn/widgets.org
     install -Dm644 LICENSE $out/share/licenses/gagn/LICENSE
 

@@ -21,7 +21,7 @@
 (define-public gagn
   (package
     (name "gagn")
-    (version "0.7.0")
+    (version "0.7.1")
     (source
      (local-file %source-dir
                  #:recursive? #t
@@ -60,6 +60,8 @@
                (install-file "docs/gagn-banner.svg"
                              (string-append out "/share/doc/gagn/docs"))
                (install-file "docs/desktop.png"
+                             (string-append out "/share/doc/gagn/docs"))
+               (install-file "docs/demo.gif"
                              (string-append out "/share/doc/gagn/docs"))
                (install-file "docs/widgets.org"
                              (string-append out "/share/doc/gagn"))
