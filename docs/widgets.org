@@ -12,11 +12,17 @@ both it and the alists =(gagn config)= returns into the same cards.
 
 =src/widgets.rs= owns everything about a card that does not need a display:
 position/size/monitor defaults and clamps, a card's id, the mouse vocabulary,
-the reminders model whose done flags are runtime state, world-clock city
-parsing, the Open-Meteo/Yahoo/RSS-Atom answer decoding, the calendar's
-Monday-first month grid and ISO week numbers, a note's file-or-text rule, the
-photo folder walk, the recent-documents XBEL reader, the system's =/proc=
-readers, the stock sparkline arithmetic and the drag/placement arithmetic.
+the reminders model whose done flags are runtime state (and whose =clear_done=
+is the card's Clear done button), world-clock city parsing, the
+Open-Meteo/Yahoo/RSS-Atom answer decoding, the calendar's Monday-first month
+grid and ISO week numbers, a note's file-or-text rule, the photo folder walk,
+the recent-documents XBEL reader, the system's =/proc= readers, the stock
+sparkline arithmetic, the drag/placement arithmetic -- including the edge
+magnet a drag snaps to within 16 px of a monitor edge -- and the two newer
+models: =Pomodoro=, a phase state machine whose =tick= is the only thing that
+needs a clock, and the actions/disk readings (=parse_actions= for the
+=Label=command= entries and =disk_usage=, which reads a mount with =statvfs=
+through =libc= and formats it with =format::human_bytes=).
 
 =src/widgetstate.rs= is the =widgets-<settings-stem>.ini= file the cards write
 and read, so a drag is remembered across restarts.  Positions are stored per
@@ -35,6 +41,19 @@ asynchronous request at a time; a card that goes away drops its timer, its skin
 and its surface, and an answer that arrives late paints nothing.  The manager
 is rebuilt when the configuration, the material or the outputs changed, and
 otherwise keeps the cards it has.
+
+The interactive cards are built the same way as the readings, and own their
+state where the state lives.  A pomodoro card keeps a =widgets::Pomodoro= in an
+=Rc<RefCell<_>>=, paints it from one closure and gives its three buttons
+(Start/Pause, Skip, Reset) the same closure to repaint with; its one-second
+timer calls =tick= and repaints only when the tick changed something, so a
+paused card costs nothing.  An actions card is a =GtkGrid= of flat buttons,
+one per entry, each spawning its command through =command::spawn= with the
+command as its tooltip.  A disk card is one row, one =GtkLevelBar= and one
+free-space line per mount, re-read on the card's cadence and marked
+=critical= at 90%.  The photos card's =‹=, =⏸= and =›= buttons and the
+reminders card's =Clear done= are wired the same way: a button changes the
+model, and the model's one paint function redraws the card.
 
 Each card's header also carries a =⋮= menu with three actions on the window's
 =card= action group: =refresh= tears down the content and every timer it owns

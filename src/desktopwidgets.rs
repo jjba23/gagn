@@ -226,6 +226,104 @@ const CARD_CSS: &str = "
         font-size: 11px;
         opacity: 0.5;
     }
+    .whelk-widget-reminder-clear {
+        font-size: 10px;
+        padding: 0 6px;
+        min-height: 20px;
+        border-radius: 6px;
+        opacity: 0.75;
+    }
+    .whelk-widget-pomodoro-phase {
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.8px;
+        opacity: 0.8;
+    }
+    .whelk-widget-pomodoro-time {
+        font-size: 40px;
+        font-weight: 700;
+        font-feature-settings: \"tnum\";
+        margin: 2px 0;
+    }
+    .whelk-widget-pomodoro-cycle {
+        font-size: 11px;
+        opacity: 0.5;
+    }
+    .whelk-widget-pomodoro-progress trough {
+        min-height: 6px;
+        border-radius: 3px;
+        background-color: alpha(currentColor, 0.14);
+        background-image: none;
+    }
+    .whelk-widget-pomodoro-progress progress {
+        min-height: 6px;
+        border-radius: 3px;
+        background-color: alpha(currentColor, 0.62);
+    }
+    .whelk-widget-card.whelk-widget-pomodoro.break .whelk-widget-pomodoro-phase {
+        color: #7ee2a8;
+    }
+    .whelk-widget-card.whelk-widget-pomodoro.break .whelk-widget-pomodoro-progress progress {
+        background-color: #7ee2a8;
+    }
+    .whelk-widget-pomodoro-controls {
+        margin-top: 6px;
+    }
+    .whelk-widget-pomodoro-controls button {
+        min-width: 56px;
+        min-height: 30px;
+        padding: 0 8px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 600;
+    }
+    .whelk-widget-actions {
+        margin-top: 2px;
+    }
+    .whelk-widget-action {
+        min-height: 34px;
+        padding: 4px 8px;
+        border-radius: 8px;
+        background-color: alpha(currentColor, 0.07);
+        font-size: 12px;
+        font-weight: 600;
+    }
+    .whelk-widget-action:hover {
+        background-color: alpha(currentColor, 0.14);
+    }
+    .whelk-widget-disk-row {
+        margin-top: 4px;
+    }
+    .whelk-widget-disk-name {
+        font-size: 12px;
+        opacity: 0.72;
+    }
+    .whelk-widget-disk-value {
+        font-size: 12px;
+        font-weight: 700;
+        font-feature-settings: \"tnum\";
+    }
+    .whelk-widget-disk-free {
+        font-size: 10px;
+        opacity: 0.45;
+    }
+    .whelk-widget-disk-level trough {
+        min-height: 6px;
+        border-radius: 3px;
+        background-color: alpha(currentColor, 0.14);
+        background-image: none;
+    }
+    .whelk-widget-disk-level block.empty {
+        background-color: alpha(currentColor, 0.14);
+        background-image: none;
+    }
+    .whelk-widget-disk-level block.filled {
+        border-radius: 3px;
+        background-color: alpha(currentColor, 0.62);
+    }
+    .whelk-widget-disk-level.critical block.filled {
+        background-color: #ff5f56;
+    }
     .whelk-widget-city {
         font-size: 14px;
     }
@@ -368,6 +466,16 @@ const CARD_CSS: &str = "
         font-size: 10px;
         opacity: 0.45;
     }
+    .whelk-widget-photo-controls {
+        margin-top: 4px;
+    }
+    .whelk-widget-photo-control {
+        min-width: 28px;
+        min-height: 26px;
+        padding: 0;
+        border-radius: 6px;
+        font-size: 14px;
+    }
     .whelk-widget-file-row {
         padding: 4px 6px;
         border-radius: 7px;
@@ -429,6 +537,9 @@ const CARD_CSS: &str = "
     .whelk-widget-card.whelk-widget-news .whelk-widget-glyph { background-color: alpha(#ffb86b, 0.18); }
     .whelk-widget-card.whelk-widget-system .whelk-widget-glyph { background-color: alpha(#8fe3d3, 0.18); }
     .whelk-widget-card.whelk-widget-custom .whelk-widget-glyph { background-color: alpha(#cbd5e1, 0.18); }
+    .whelk-widget-card.whelk-widget-pomodoro .whelk-widget-glyph { background-color: alpha(#ff8a80, 0.18); }
+    .whelk-widget-card.whelk-widget-actions .whelk-widget-glyph { background-color: alpha(#b39ddb, 0.18); }
+    .whelk-widget-card.whelk-widget-disk .whelk-widget-glyph { background-color: alpha(#80cbc4, 0.18); }
 ";
 
 // ---------------------------------------------------------------------------
@@ -1371,7 +1482,9 @@ fn grip(card: &gtk::Box) -> Option<gtk::Label> {
     let grip = label("⠿", "whelk-widget-grip", 1.0);
 
     grip.set_cursor_from_name(Some("grab"));
-    grip.set_tooltip_text(Some("Drag to move this widget"));
+    grip.set_tooltip_text(Some(
+        "Drag to move this widget; double-click to send it home",
+    ));
     header.downcast::<gtk::Box>().ok()?.append(&grip);
 
     Some(grip)
@@ -1523,6 +1636,27 @@ fn attach_drag(
     }
 
     grip.add_controller(drag);
+
+    // The grip is the card's handle, so it is also where the way home lives: a
+    // double-click on it is the ⋮ menu's "Reset position" without the menu.
+    {
+        let window = window.clone();
+        let config = config.clone();
+        let id = id.to_owned();
+        let state_path = state_path.map(Path::to_path_buf);
+        let landing = Rc::clone(&position);
+        let click = gtk::GestureClick::new();
+
+        click.set_button(gtk::gdk::BUTTON_PRIMARY);
+        click.connect_pressed(move |_, presses, _, _| {
+            if presses != 2 {
+                return;
+            }
+
+            reset_card_position(&window, &config, &id, state_path.as_deref(), &landing);
+        });
+        grip.add_controller(click);
+    }
 }
 
 fn set_position(window: &gtk::ApplicationWindow, x: i32, y: i32) {
@@ -1935,6 +2069,13 @@ fn build_content(
         WidgetKind::News => return build_news(card, config),
         WidgetKind::System => build_system(card),
         WidgetKind::Custom => build_custom(card, config),
+        WidgetKind::Pomodoro => build_pomodoro(card, config),
+        WidgetKind::Actions => {
+            build_actions(card, config);
+
+            None
+        }
+        WidgetKind::Disk => build_disk(card, config),
     };
 
     timer.into_iter().collect()
@@ -2718,19 +2859,45 @@ fn build_reminders(card: &gtk::Box, config: &WidgetConfig, state_path: Option<&P
     let saved = state_path.and_then(|path| widgetstate::get(path, id, widgets::REMINDER_STATE_KEY));
     let reminders = Reminders::restore(saved.as_deref(), config.spec.text("items").as_deref());
     let progress = label("", "whelk-widget-progress", 0.0);
+    let clear = gtk::Button::with_label("Clear done");
+    let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
     let state = Rc::new(ReminderCard {
         list: list.clone(),
-        progress,
+        progress: progress.clone(),
+        clear: clear.clone(),
         reminders: RefCell::new(reminders),
         state_path: state_path.map(Path::to_path_buf),
         id: id.to_owned(),
     });
 
+    progress.set_hexpand(true);
+    clear.add_css_class("flat");
+    clear.add_css_class("whelk-widget-reminder-clear");
+    clear.set_focusable(false);
+    clear.set_tooltip_text(Some("Remove every reminder that is done"));
+    line.append(&progress);
+    line.append(&clear);
     list.add_css_class("whelk-widget-reminder-list");
     list.set_vexpand(true);
-    card.append(&state.progress);
+    card.append(&line);
     card.append(&list);
+
+    {
+        let state = Rc::downgrade(&state);
+
+        clear.connect_clicked(move |_| {
+            let Some(state) = state.upgrade() else {
+                return;
+            };
+
+            if state.reminders.borrow_mut().clear_done() > 0 {
+                state.save();
+                state.render();
+            }
+        });
+    }
+
     state.render();
 }
 
@@ -2742,6 +2909,8 @@ struct ReminderCard {
     /// "2 of 5 done", or a line saying what to configure when there is nothing
     /// to tick.
     progress: gtk::Label,
+    /// Removes the done rows, and only appears when there is one to remove.
+    clear: gtk::Button,
     reminders: RefCell<Reminders>,
     state_path: Option<PathBuf>,
     id: String,
@@ -2763,6 +2932,7 @@ impl ReminderCard {
         } else {
             format!("{done} of {} done", rows.len())
         });
+        self.clear.set_visible(done > 0);
 
         for (index, row) in rows.iter().enumerate() {
             let button = gtk::Button::new();
@@ -3505,6 +3675,10 @@ fn build_photos(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sou
     let caption = label("", "whelk-widget-photo-caption", 0.0);
     let count = label("", "whelk-widget-photo-count", 1.0);
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let previous = gtk::Button::with_label("‹");
+    let play = gtk::Button::with_label("⏸");
+    let next = gtk::Button::with_label("›");
 
     picture.set_content_fit(gtk::ContentFit::Cover);
     picture.set_can_shrink(true);
@@ -3523,38 +3697,68 @@ fn build_photos(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sou
     caption.set_ellipsize(gtk::pango::EllipsizeMode::End);
     footer.append(&caption);
     footer.append(&count);
+    controls.add_css_class("whelk-widget-photo-controls");
+    controls.set_halign(gtk::Align::Center);
+
+    for (button, tooltip) in [
+        (&previous, "The previous picture"),
+        (&play, "Pause the slideshow"),
+        (&next, "The next picture"),
+    ] {
+        button.add_css_class("flat");
+        button.add_css_class("whelk-widget-photo-control");
+        button.set_focusable(false);
+        button.set_tooltip_text(Some(tooltip));
+        controls.append(button);
+    }
+
     card.append(&frame);
+    card.append(&controls);
     card.append(&footer);
 
     if files.is_empty() {
         caption.set_text("No pictures — set #:path to a folder.");
         count.set_text("");
         frame.set_visible(false);
+        controls.set_visible(false);
 
         return None;
     }
 
     let files = Rc::new(files);
     let index = Rc::new(Cell::new(0usize));
+    let playing = Rc::new(Cell::new(true));
     let paint: Rc<dyn Fn()> = {
         let files = Rc::clone(&files);
         let index = Rc::clone(&index);
+        let playing = Rc::clone(&playing);
         let picture = picture.downgrade();
         let caption = caption.downgrade();
         let count = count.downgrade();
+        let play = play.downgrade();
 
         Rc::new(move || {
-            let (Some(picture), Some(caption), Some(count)) =
-                (picture.upgrade(), caption.upgrade(), count.upgrade())
-            else {
+            let (Some(picture), Some(caption), Some(count), Some(play)) = (
+                picture.upgrade(),
+                caption.upgrade(),
+                count.upgrade(),
+                play.upgrade(),
+            ) else {
                 return;
             };
             let path = &files[index.get() % files.len()];
+            let running = playing.get();
 
             picture.set_filename(Some(path.as_path()));
             caption.set_text(&widgets::photo_caption(path));
             caption.set_tooltip_text(Some(&path.to_string_lossy()));
             count.set_text(&format!("{} / {}", index.get() + 1, files.len()));
+            play.set_label(if running { "⏸" } else { "▶" });
+            play.set_tooltip_text(Some(if running {
+                "Pause the slideshow"
+            } else {
+                "Play the slideshow"
+            }));
         })
     };
 
@@ -3599,6 +3803,29 @@ fn build_photos(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sou
         picture.add_controller(scroll);
     }
 
+    // The three buttons are the scroll gesture a visitor can see: a card that
+    // only answers the wheel is a card nobody knows to roll over.
+    for (button, by) in [(&previous, -1), (&next, 1)] {
+        let pictures = Rc::clone(&files);
+        let index = Rc::clone(&index);
+        let repaint = Rc::clone(&paint);
+
+        button.connect_clicked(move |_| {
+            index.set(widgets::photo_step(index.get(), pictures.len(), by));
+            repaint();
+        });
+    }
+
+    {
+        let playing = Rc::clone(&playing);
+        let repaint = Rc::clone(&paint);
+
+        play.connect_clicked(move |_| {
+            playing.set(!playing.get());
+            repaint();
+        });
+    }
+
     let interval = config.interval();
 
     if interval == 0 {
@@ -3607,9 +3834,14 @@ fn build_photos(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sou
 
     let advance = Rc::clone(&index);
     let repaint = Rc::clone(&paint);
+    let slideshow = Rc::clone(&playing);
     let update: Rc<dyn Fn() -> bool> = Rc::new(move || {
-        advance.set(widgets::photo_step(advance.get(), files.len(), 1));
-        repaint();
+        // A paused slideshow is a still picture: the timer keeps its place, but
+        // nothing it does is worth a repaint.
+        if slideshow.get() {
+            advance.set(widgets::photo_step(advance.get(), files.len(), 1));
+            repaint();
+        }
 
         true
     });
@@ -4398,6 +4630,286 @@ fn build_custom(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sou
     });
 
     schedule(interval, update)
+}
+
+/// A pomodoro card: the phase, the time left, a progress line and three
+/// buttons.  The state machine lives in [`widgets::Pomodoro`]; this builder is
+/// the drawing and the wiring.
+fn build_pomodoro(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::SourceId> {
+    let minutes = |key: &str, default: u32, maximum: u32| {
+        config
+            .spec
+            .integer(key)
+            .map(|value| value.clamp(1, i64::from(maximum)) as u32)
+            .unwrap_or(default)
+    };
+    let rounds = config
+        .spec
+        .integer("rounds")
+        .map(|value| value.clamp(1, 12) as u32)
+        .unwrap_or(widgets::POMODORO_ROUNDS);
+    let timer = Rc::new(RefCell::new(widgets::Pomodoro::new(
+        minutes("focus", widgets::POMODORO_FOCUS_MINUTES, 180),
+        minutes("break", widgets::POMODORO_BREAK_MINUTES, 60),
+        minutes("long-break", widgets::POMODORO_LONG_BREAK_MINUTES, 120),
+        rounds,
+        config.spec.boolean("auto?").unwrap_or(true),
+    )));
+
+    if config.spec.boolean("start?").unwrap_or(false) {
+        timer.borrow_mut().start();
+    }
+
+    let phase = label("", "whelk-widget-pomodoro-phase", 0.5);
+    let time = label("", "whelk-widget-pomodoro-time", 0.5);
+    let cycle = label("", "whelk-widget-pomodoro-cycle", 0.5);
+    let progress = gtk::ProgressBar::new();
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let start_pause = gtk::Button::with_label("Start");
+    let skip = gtk::Button::with_label("Skip");
+    let reset = gtk::Button::with_label("Reset");
+
+    progress.add_css_class("whelk-widget-pomodoro-progress");
+    progress.set_show_text(false);
+    controls.add_css_class("whelk-widget-pomodoro-controls");
+    controls.set_halign(gtk::Align::Center);
+
+    for (button, tooltip) in [
+        (&start_pause, "Start the timer"),
+        (&skip, "Skip to the next phase"),
+        (&reset, "Back to the start of a fresh cycle"),
+    ] {
+        button.add_css_class("flat");
+        button.add_css_class("whelk-widget-pomodoro-control");
+        button.set_focusable(false);
+        button.set_tooltip_text(Some(tooltip));
+        controls.append(button);
+    }
+
+    card.append(&phase);
+    card.append(&time);
+    card.append(&progress);
+    card.append(&cycle);
+    card.append(&controls);
+
+    let paint: Rc<dyn Fn()> = {
+        let timer = Rc::clone(&timer);
+        let card = card.downgrade();
+        let phase = phase.downgrade();
+        let time = time.downgrade();
+        let cycle = cycle.downgrade();
+        let progress = progress.downgrade();
+        let start_pause = start_pause.downgrade();
+
+        Rc::new(move || {
+            let timer = timer.borrow();
+            let (Some(phase), Some(time), Some(cycle), Some(progress), Some(start_pause)) = (
+                phase.upgrade(),
+                time.upgrade(),
+                cycle.upgrade(),
+                progress.upgrade(),
+                start_pause.upgrade(),
+            ) else {
+                return;
+            };
+
+            phase.set_text(timer.phase().label());
+            time.set_text(&timer.remaining_text());
+            cycle.set_text(&timer.cycle_text());
+            progress.set_fraction(timer.progress());
+            start_pause.set_label(if timer.running() { "Pause" } else { "Start" });
+            start_pause.set_tooltip_text(Some(if timer.running() {
+                "Pause the timer"
+            } else {
+                "Start the timer"
+            }));
+
+            // A break is not a focus session with different words: the card
+            // says so in its colour too, which is what the one class is for.
+            if let Some(card) = card.upgrade() {
+                if timer.phase().is_break() {
+                    card.add_css_class("break");
+                } else {
+                    card.remove_css_class("break");
+                }
+            }
+        })
+    };
+
+    paint();
+
+    for (button, action) in [
+        (&start_pause, PomodoroButton::Toggle),
+        (&skip, PomodoroButton::Skip),
+        (&reset, PomodoroButton::Reset),
+    ] {
+        let timer = Rc::clone(&timer);
+        let repaint = Rc::clone(&paint);
+
+        button.connect_clicked(move |_| {
+            {
+                let mut timer = timer.borrow_mut();
+
+                match action {
+                    PomodoroButton::Toggle => {
+                        timer.toggle();
+                    }
+                    PomodoroButton::Skip => timer.skip(),
+                    PomodoroButton::Reset => timer.reset(),
+                }
+            }
+
+            repaint();
+        });
+    }
+
+    let ticking = Rc::clone(&timer);
+    let repaint = Rc::clone(&paint);
+    let update: Rc<dyn Fn() -> bool> = Rc::new(move || {
+        if ticking.borrow_mut().tick() {
+            repaint();
+        }
+
+        true
+    });
+
+    schedule(1, update)
+}
+
+/// What a pomodoro card's buttons do, kept out of the closures so the three
+/// one-line handlers stay one line.
+#[derive(Clone, Copy)]
+enum PomodoroButton {
+    Toggle,
+    Skip,
+    Reset,
+}
+
+/// An actions card: one flat button per `Label=command` entry, in a grid.
+fn build_actions(card: &gtk::Box, config: &WidgetConfig) {
+    let actions =
+        widgets::parse_actions(config.spec.text("actions").as_deref().unwrap_or_default());
+    let columns = config.spec.integer("columns").unwrap_or(2).clamp(1, 4) as i32;
+
+    if actions.is_empty() {
+        let empty = label(
+            "No actions — add #:actions \"Lock=swaylock,Editor=foot\".",
+            "whelk-widget-subtle",
+            0.0,
+        );
+
+        empty.set_wrap(true);
+        card.append(&empty);
+
+        return;
+    }
+
+    let grid = gtk::Grid::new();
+
+    grid.add_css_class("whelk-widget-actions");
+    grid.set_column_homogeneous(true);
+    grid.set_column_spacing(6);
+    grid.set_row_spacing(6);
+    grid.set_valign(gtk::Align::Start);
+    grid.set_vexpand(true);
+
+    for (index, action) in actions.iter().enumerate() {
+        let button = gtk::Button::new();
+        let text = label(&action.label, "", 0.5);
+
+        text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        button.set_child(Some(&text));
+        button.add_css_class("flat");
+        button.add_css_class("whelk-widget-action");
+        button.set_focusable(false);
+        button.set_hexpand(true);
+        button.set_tooltip_text(Some(&action.command));
+
+        let command_line = action.command.clone();
+
+        button.connect_clicked(move |_| command::spawn(&command_line));
+
+        grid.attach(
+            &button,
+            index as i32 % columns,
+            index as i32 / columns,
+            1,
+            1,
+        );
+    }
+
+    card.append(&grid);
+}
+
+/// A storage card: one name, percentage, bar and free-space line per mount,
+/// re-read on the card's cadence.
+fn build_disk(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::SourceId> {
+    let mounts = widgets::mount_list(config.spec.text("mounts").as_deref().unwrap_or_default());
+    let limit = config.spec.integer("limit").unwrap_or(2).clamp(1, 6) as usize;
+    let mut rows = Vec::new();
+
+    for mount in mounts.iter().take(limit) {
+        let block = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let name = label(mount, "whelk-widget-disk-name", 0.0);
+        let value = label("—", "whelk-widget-disk-value", 1.0);
+        let bar = gtk::LevelBar::for_interval(0.0, 100.0);
+        let free = label("", "whelk-widget-disk-free", 0.0);
+
+        block.add_css_class("whelk-widget-disk-row");
+        name.set_hexpand(true);
+        name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        bar.add_css_class("whelk-widget-disk-level");
+        bar.set_value(0.0);
+        line.append(&name);
+        line.append(&value);
+        block.append(&line);
+        block.append(&bar);
+        block.append(&free);
+        card.append(&block);
+        rows.push((
+            mount.clone(),
+            value.downgrade(),
+            bar.downgrade(),
+            free.downgrade(),
+        ));
+    }
+
+    let update: Rc<dyn Fn() -> bool> = Rc::new(move || {
+        for (mount, value, bar, free) in &rows {
+            let (Some(value), Some(bar), Some(free)) =
+                (value.upgrade(), bar.upgrade(), free.upgrade())
+            else {
+                return false;
+            };
+
+            match widgets::disk_usage(mount) {
+                Some(usage) => {
+                    let percent = usage.percent();
+
+                    value.set_text(&format!("{percent}%"));
+                    bar.set_value(f64::from(percent));
+                    free.set_text(&usage.free_text());
+
+                    if percent >= 90 {
+                        bar.add_css_class("critical");
+                    } else {
+                        bar.remove_css_class("critical");
+                    }
+                }
+                None => {
+                    value.set_text("—");
+                    bar.set_value(0.0);
+                    bar.remove_css_class("critical");
+                    free.set_text("not mounted");
+                }
+            }
+        }
+
+        true
+    });
+
+    schedule(config.interval(), update)
 }
 
 /// Whether this display speaks the layer-shell protocol, not merely whether

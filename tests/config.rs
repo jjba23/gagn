@@ -309,7 +309,9 @@ fn every_kind_has_a_constructor(guile: &Guile, directory: &Path) {
 (gagn! #:widgets (list (clock) (calendar) (weather) (battery) (notes)
                           (reminders) (world-clock) (stocks) (now-playing)
                           (visualizer) (media) (photos) (files) (news)
-                          (system) (custom)))
+                          (system) (custom) (pomodoro)
+                          (actions #:actions "Reload=gagn --reload")
+                          (disk #:mounts "/" #:limit 1)))
 "#,
     );
     let snapshot = settings::read(guile, &path).expect("every kind is drawn");
@@ -338,8 +340,19 @@ fn every_kind_has_a_constructor(guile: &Guile, directory: &Path) {
             "news",
             "system",
             "custom",
+            "pomodoro",
+            "actions",
+            "disk",
         ]
     );
+
+    // The new kinds keep the options they were given, in the words they were
+    // given them (an actions card's commands travel as one string).
+    assert_eq!(
+        option(&snapshot, 17, "actions"),
+        &SchemeValue::Text("Reload=gagn --reload".to_owned())
+    );
+    assert_eq!(option(&snapshot, 18, "limit"), &SchemeValue::Integer(1));
 
     // Every row is a kind this build can draw at the size its kind has.
     for card in &snapshot.cards {

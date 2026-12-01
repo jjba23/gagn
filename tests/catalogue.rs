@@ -57,6 +57,9 @@ fn the_catalogue_is_the_kind_table_the_cards_draw_from() {
         "news",
         "system",
         "custom",
+        "pomodoro",
+        "actions",
+        "disk",
     ] {
         let info = catalogue::kind(name).unwrap_or_else(|| panic!("{name} is catalogued"));
 
@@ -70,7 +73,7 @@ fn the_catalogue_is_the_kind_table_the_cards_draw_from() {
         );
     }
 
-    assert!(catalogue::kind("pomodoro").is_none());
+    assert!(catalogue::kind("weatherradar").is_none());
 }
 
 #[test]
@@ -249,5 +252,46 @@ fn a_custom_cadence_is_clamped_even_at_zero_or_below() {
             .iter()
             .any(|issue| issue.message.contains("paints the card once")),
         "a non-custom negative interval means once: {issues:?}"
+    );
+}
+
+#[test]
+fn the_interactive_kinds_are_described_and_checked() {
+    let pomodoro = catalogue::describe("pomodoro").expect("a description");
+    let actions = catalogue::describe("actions").expect("a description");
+    let storage = catalogue::describe("disk").expect("a description");
+
+    for key in ["focus", "break", "long-break", "rounds", "auto?", "start?"] {
+        assert!(pomodoro.contains(key), "{key} is documented");
+    }
+
+    assert!(
+        pomodoro.contains("every second while the timer runs"),
+        "{pomodoro}"
+    );
+    assert!(actions.contains("Label=command"), "{actions}");
+    assert!(storage.contains("mounts"), "{storage}");
+
+    // An actions card with nothing to press is a card with nothing to do, and
+    // the checker says so; the pomodoro's second only runs at one second.
+    let empty = catalogue::check(&[card("actions", &[])]);
+
+    assert_eq!(empty.len(), 1);
+    assert!(empty[0].message.contains("nothing to press"));
+
+    let slow = catalogue::check(&[card("pomodoro", &[("interval", SchemeValue::Integer(10))])]);
+
+    assert!(
+        slow.iter()
+            .any(|issue| issue.message.contains("every second")),
+        "{slow:?}"
+    );
+
+    // A value a card clamps is still a warning, not a refusal.
+    let rounds = catalogue::check(&[card("pomodoro", &[("rounds", SchemeValue::Integer(99))])]);
+
+    assert!(
+        rounds.iter().any(|issue| issue.message.contains("1..12")),
+        "{rounds:?}"
     );
 }

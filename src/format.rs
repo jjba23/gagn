@@ -80,3 +80,33 @@ pub fn strip_newline(text: &str) -> &str {
 pub fn str_gib(kibibytes: u64) -> String {
     format!("{:.1} GiB", kibibytes as f64 / (1024.0 * 1024.0))
 }
+
+/// A byte count in the largest binary unit that keeps it readable: `"0 B"`,
+/// `"512 B"`, `"1.5 KiB"`, `"12.0 GiB"`.
+///
+/// Whole bytes carry no decimal, because `"512.0 B"` is a measurement pretending
+/// to be a precision.  A value that would round to `1024.0` of a unit is
+/// carried into the next one, so a file one byte short of a mebibyte reads
+/// `"1.0 MiB"` and not `"1024.0 KiB"`.
+pub fn human_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 6] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+
+    let mut value = bytes as f64;
+    let mut unit = 0;
+
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+
+    if value >= 1023.95 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+
+    format!("{value:.1} {}", UNITS[unit])
+}

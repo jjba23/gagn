@@ -570,8 +570,87 @@ const CUSTOM_OPTIONS: [OptionSpec; 2] = [
     },
 ];
 
+const POMODORO_OPTIONS: [OptionSpec; 6] = [
+    OptionSpec {
+        key: "focus",
+        value: OptionKind::Whole,
+        default: Some("25"),
+        bounds: Some((1.0, 180.0)),
+        doc: "minutes in one focus session",
+    },
+    OptionSpec {
+        key: "break",
+        value: OptionKind::Whole,
+        default: Some("5"),
+        bounds: Some((1.0, 60.0)),
+        doc: "minutes in a short break",
+    },
+    OptionSpec {
+        key: "long-break",
+        value: OptionKind::Whole,
+        default: Some("15"),
+        bounds: Some((1.0, 120.0)),
+        doc: "minutes in the long break after a full cycle",
+    },
+    OptionSpec {
+        key: "rounds",
+        value: OptionKind::Whole,
+        default: Some("4"),
+        bounds: Some((1.0, 12.0)),
+        doc: "focus sessions before a long break",
+    },
+    OptionSpec {
+        key: "auto?",
+        value: OptionKind::Switch,
+        default: Some("true"),
+        bounds: None,
+        doc: "start the next phase by itself when one ends",
+    },
+    OptionSpec {
+        key: "start?",
+        value: OptionKind::Switch,
+        default: Some("false"),
+        bounds: None,
+        doc: "start the timer as soon as the card is drawn",
+    },
+];
+
+const ACTIONS_OPTIONS: [OptionSpec; 2] = [
+    OptionSpec {
+        key: "actions",
+        value: OptionKind::Text,
+        default: None,
+        bounds: None,
+        doc: "Label=command entries separated by commas or newlines",
+    },
+    OptionSpec {
+        key: "columns",
+        value: OptionKind::Whole,
+        default: Some("2"),
+        bounds: Some((1.0, 4.0)),
+        doc: "how many buttons share a row",
+    },
+];
+
+const DISK_OPTIONS: [OptionSpec; 2] = [
+    OptionSpec {
+        key: "mounts",
+        value: OptionKind::Text,
+        default: None,
+        bounds: None,
+        doc: "mount points to read, separated by commas; / when unset",
+    },
+    OptionSpec {
+        key: "limit",
+        value: OptionKind::Whole,
+        default: Some("2"),
+        bounds: Some((1.0, 6.0)),
+        doc: "how many mounts the card draws",
+    },
+];
+
 /// Every kind this build draws, in the order the README lists them.
-pub const KINDS: [KindInfo; 16] = [
+pub const KINDS: [KindInfo; 19] = [
     KindInfo {
         kind: WidgetKind::Clock,
         name: "clock",
@@ -748,6 +827,39 @@ pub const KINDS: [KindInfo; 16] = [
         description: "A command's output, refreshed on a cadence.",
         options: &CUSTOM_OPTIONS,
     },
+    KindInfo {
+        kind: WidgetKind::Pomodoro,
+        name: "pomodoro",
+        aliases: &["timer", "focus"],
+        title: "Pomodoro",
+        glyph: "◔",
+        size: (300, 240),
+        interval: 1,
+        description: "A focus timer whose sessions you start, pause, skip and reset.",
+        options: &POMODORO_OPTIONS,
+    },
+    KindInfo {
+        kind: WidgetKind::Actions,
+        name: "actions",
+        aliases: &["launcher"],
+        title: "Actions",
+        glyph: "⌘",
+        size: (300, 220),
+        interval: 0,
+        description: "A grid of buttons that run the commands you name.",
+        options: &ACTIONS_OPTIONS,
+    },
+    KindInfo {
+        kind: WidgetKind::Disk,
+        name: "disk",
+        aliases: &["storage"],
+        title: "Storage",
+        glyph: "▩",
+        size: (300, 220),
+        interval: 60,
+        description: "How full your mounts are, with a bar for each.",
+        options: &DISK_OPTIONS,
+    },
 ];
 
 /// The catalogue entry for a kind name, alias included.
@@ -787,6 +899,9 @@ const fn position(kind: WidgetKind) -> usize {
         WidgetKind::News => 13,
         WidgetKind::System => 14,
         WidgetKind::Custom => 15,
+        WidgetKind::Pomodoro => 16,
+        WidgetKind::Actions => 17,
+        WidgetKind::Disk => 18,
     }
 }
 
@@ -809,6 +924,7 @@ impl KindInfo {
         match self.kind {
             WidgetKind::Notes => "once, or every 30 s while #:file is set".to_owned(),
             WidgetKind::Custom => "every 5 s or slower; #:interval sets the pace".to_owned(),
+            WidgetKind::Pomodoro => "every second while the timer runs".to_owned(),
             _ => cadence(self.interval),
         }
     }
@@ -1197,6 +1313,30 @@ fn check_reading(config: &WidgetConfig, index: usize, kind: &KindInfo, issues: &
             }
         }
     }
+
+    if kind.kind == WidgetKind::Actions
+        && config
+            .spec
+            .text("actions")
+            .is_none_or(|value| value.trim().is_empty())
+    {
+        note(
+            "actions",
+            "an actions card with no #:actions draws nothing to press".to_owned(),
+        );
+    }
+
+    if kind.kind == WidgetKind::Pomodoro
+        && config
+            .spec
+            .integer("interval")
+            .is_some_and(|value| value != 1)
+    {
+        note(
+            "interval",
+            "a pomodoro card ticks every second; another interval only slows the clock".to_owned(),
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1498,12 +1638,15 @@ mod tests {
             WidgetKind::News,
             WidgetKind::System,
             WidgetKind::Custom,
+            WidgetKind::Pomodoro,
+            WidgetKind::Actions,
+            WidgetKind::Disk,
         ] {
             assert_eq!(info(candidate).kind, candidate);
             assert_eq!(WidgetKind::from_name(name_of(candidate)), Some(candidate));
         }
 
-        assert_eq!(KINDS.len(), 16);
+        assert_eq!(KINDS.len(), 19);
     }
 
     fn name_of(kind: WidgetKind) -> &'static str {
@@ -1515,6 +1658,7 @@ mod tests {
         assert_eq!(WidgetKind::Clock.standard_size(), (220, 240));
         assert_eq!(WidgetKind::Weather.standard_size(), (340, 220));
         assert_eq!(WidgetKind::Custom.standard_size(), (320, 220));
+        assert_eq!(WidgetKind::Pomodoro.standard_size(), (300, 240));
         assert_eq!(WidgetKind::Weather.interval(), 1800);
         assert_eq!(WidgetKind::Notes.interval(), 0);
         assert_eq!(WidgetKind::Clock.default_title(), "Clock");
@@ -1533,7 +1677,55 @@ mod tests {
             WidgetKind::from_name("media-controls"),
             Some(WidgetKind::Media)
         );
-        assert_eq!(WidgetKind::from_name("pomodoro"), None);
+        assert_eq!(WidgetKind::from_name("timer"), Some(WidgetKind::Pomodoro));
+        assert_eq!(WidgetKind::from_name("launcher"), Some(WidgetKind::Actions));
+        assert_eq!(WidgetKind::from_name("storage"), Some(WidgetKind::Disk));
+        assert_eq!(WidgetKind::from_name("weatherradar"), None);
+    }
+
+    #[test]
+    fn the_interactive_kinds_describe_what_they_read() {
+        let pomodoro = describe("pomodoro").expect("a description");
+        let actions = describe("actions").expect("a description");
+        let disk = describe("disk").expect("a description");
+
+        for key in ["focus", "break", "long-break", "rounds", "auto?", "start?"] {
+            assert!(pomodoro.contains(key), "{key} is documented: {pomodoro}");
+        }
+
+        assert!(
+            pomodoro.contains("every second while the timer runs"),
+            "a running timer is the one card that ticks: {pomodoro}"
+        );
+        assert!(actions.contains("Label=command"), "{actions}");
+        assert!(disk.contains("mounts"), "{disk}");
+    }
+
+    #[test]
+    fn an_actions_card_with_nothing_to_press_says_so() {
+        let issues = check(&[config("actions", &[])]);
+
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].key.as_deref(), Some("actions"));
+        assert!(
+            issues[0].message.contains("nothing to press"),
+            "{}",
+            issues[0].message
+        );
+    }
+
+    #[test]
+    fn a_pomodoro_interval_other_than_one_is_a_warning() {
+        assert!(check(&[config("pomodoro", &[])]).is_empty());
+
+        let issues = check(&[config("pomodoro", &[("interval", SchemeValue::Integer(5))])]);
+
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.message.contains("every second")),
+            "{issues:?}"
+        );
     }
 
     #[test]

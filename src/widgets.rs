@@ -438,6 +438,9 @@ pub enum WidgetKind {
     News,
     System,
     Custom,
+    Pomodoro,
+    Actions,
+    Disk,
 }
 
 impl WidgetKind {
@@ -881,9 +884,39 @@ pub fn unique_ids(configs: &[WidgetConfig]) -> Vec<String> {
         .collect()
 }
 
+/// How close to a monitor's edge a dragged card has to come, in pixels, before
+/// it snaps flush against it.  The grid snap alone leaves a card a few pixels
+/// off the edge, which is exactly the crookedness a floating desktop should not
+/// have; the edge is the one line a drag is allowed to break the grid for.
+pub const EDGE_SNAP: i32 = 16;
+
+/// Snap X and Y flush to the monitor's edges when they are within
+/// [`EDGE_SNAP`].  The caller has already clamped the card into the area, so a
+/// snap can only move it onto an edge it was close to.
+fn snap_to_edges(x: i32, y: i32, size: (i32, i32), area: Area) -> (i32, i32) {
+    let far_x = area.width - size.0;
+    let far_y = area.height - size.1;
+    let x = if x <= EDGE_SNAP {
+        0
+    } else if far_x > 0 && far_x - x <= EDGE_SNAP {
+        far_x
+    } else {
+        x
+    };
+    let y = if y <= EDGE_SNAP {
+        0
+    } else if far_y > 0 && far_y - y <= EDGE_SNAP {
+        far_y
+    } else {
+        y
+    };
+
+    (x, y)
+}
+
 /// Where a drag has moved a card to: the snapped pointer offset from where the
-/// drag started, kept inside the monitor.  `offset` is the gesture's pixel
-/// delta, which is fractional.
+/// drag started, kept inside the monitor and flush against an edge it came
+/// close to.  `offset` is the gesture's pixel delta, which is fractional.
 pub fn drag_position(
     origin: (i32, i32),
     offset: (f64, f64),
@@ -898,8 +931,9 @@ pub fn drag_position(
         (f64::from(origin.1) + offset.1).round() as i32,
         crate::widgetstate::GRID,
     );
+    let (x, y) = clamp_into(x, y, size.0, size.1, area);
 
-    clamp_into(x, y, size.0, size.1, area)
+    snap_to_edges(x, y, size, area)
 }
 
 /// The monitor a placement belongs to: the one the settings file names, or the
@@ -995,6 +1029,16 @@ impl Reminders {
         };
 
         true
+    }
+
+    /// Remove every row that is done.  Returns how many rows went, so a card
+    /// can say nothing happened when nothing did.
+    pub fn clear_done(&mut self) -> usize {
+        let before = self.items.len();
+
+        self.items.retain(|item| !reminder_done(item));
+
+        before - self.items.len()
     }
 
     /// The value the state file stores: one item per line.
@@ -2350,6 +2394,376 @@ pub fn memory_text(used_kb: u64, total_kb: u64) -> String {
         format::str_gib(used_kb),
         format::str_gib(total_kb)
     )
+}
+
+// ---------------------------------------------------------------------------
+// Pomodoro
+// ---------------------------------------------------------------------------
+
+/// The focus length a pomodoro card starts with, in minutes.
+pub const POMODORO_FOCUS_MINUTES: u32 = 25;
+/// The short break a pomodoro card starts with, in minutes.
+pub const POMODORO_BREAK_MINUTES: u32 = 5;
+/// The long break a pomodoro card starts with, in minutes.
+pub const POMODORO_LONG_BREAK_MINUTES: u32 = 15;
+/// The focus sessions before a long break.
+pub const POMODORO_ROUNDS: u32 = 4;
+
+/// Which half of a focus cycle a pomodoro card is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PomodoroPhase {
+    Focus,
+    ShortBreak,
+    LongBreak,
+}
+
+impl PomodoroPhase {
+    /// The words the card prints.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Focus => "Focus",
+            Self::ShortBreak => "Short break",
+            Self::LongBreak => "Long break",
+        }
+    }
+
+    /// Whether this phase is a rest, which the card colours differently.
+    pub fn is_break(self) -> bool {
+        !matches!(self, Self::Focus)
+    }
+}
+
+/// A focus timer: the phase it is in, how much of it is left, and whether it is
+/// running.
+///
+/// The card is the only thing that draws it, but the state machine lives here
+/// because it is the part that can be wrong: a phase that ends without moving
+/// on, a long break after the wrong number of sessions, a reset that forgets
+/// the round it was in.  Everything that needs a clock is [`Pomodoro::tick`];
+/// everything a card draws is a getter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pomodoro {
+    /// Phase lengths in seconds.
+    focus: u32,
+    short_break: u32,
+    long_break: u32,
+    /// Focus sessions before a long break.
+    rounds: u32,
+    /// Whether the next phase starts by itself when this one ends.
+    auto: bool,
+    phase: PomodoroPhase,
+    remaining: u32,
+    /// Focus sessions finished since the last reset.
+    completed: u32,
+    running: bool,
+}
+
+impl Default for Pomodoro {
+    fn default() -> Self {
+        Self::new(
+            POMODORO_FOCUS_MINUTES,
+            POMODORO_BREAK_MINUTES,
+            POMODORO_LONG_BREAK_MINUTES,
+            POMODORO_ROUNDS,
+            true,
+        )
+    }
+}
+
+impl Pomodoro {
+    /// A timer whose phases are `focus`, `short_break` and `long_break`
+    /// minutes long, with `rounds` focus sessions before a long break.
+    ///
+    /// The lengths are clamped to what a card can draw and a person can sit
+    /// through: 1 to 180 minutes of focus, 1 to 60 of short break, 1 to 120 of
+    /// long break, and 1 to 12 rounds.  A timer starts paused, at the first
+    /// focus session.
+    pub fn new(focus: u32, short_break: u32, long_break: u32, rounds: u32, auto: bool) -> Self {
+        let focus = focus.clamp(1, 180) * 60;
+
+        Self {
+            focus,
+            short_break: short_break.clamp(1, 60) * 60,
+            long_break: long_break.clamp(1, 120) * 60,
+            rounds: rounds.clamp(1, 12),
+            auto,
+            phase: PomodoroPhase::Focus,
+            remaining: focus,
+            completed: 0,
+            running: false,
+        }
+    }
+
+    pub fn phase(&self) -> PomodoroPhase {
+        self.phase
+    }
+
+    pub fn running(&self) -> bool {
+        self.running
+    }
+
+    /// Focus sessions finished since the last reset.
+    pub fn completed(&self) -> u32 {
+        self.completed
+    }
+
+    /// Focus sessions in one cycle.
+    pub fn rounds(&self) -> u32 {
+        self.rounds
+    }
+
+    /// Seconds left in the current phase.
+    pub fn remaining(&self) -> u32 {
+        self.remaining
+    }
+
+    /// The length of the current phase, in seconds.
+    pub fn duration(&self) -> u32 {
+        match self.phase {
+            PomodoroPhase::Focus => self.focus,
+            PomodoroPhase::ShortBreak => self.short_break,
+            PomodoroPhase::LongBreak => self.long_break,
+        }
+    }
+
+    /// How much of the current phase has passed, `0.0..=1.0`.
+    pub fn progress(&self) -> f64 {
+        let duration = self.duration();
+
+        if duration == 0 {
+            return 1.0;
+        }
+
+        (f64::from(duration.saturating_sub(self.remaining)) / f64::from(duration)).clamp(0.0, 1.0)
+    }
+
+    /// The time left as `25:00`, or `1:05:00` for a phase an hour or longer.
+    pub fn remaining_text(&self) -> String {
+        let hours = self.remaining / 3600;
+        let minutes = (self.remaining % 3600) / 60;
+        let seconds = self.remaining % 60;
+
+        if hours > 0 {
+            format!("{hours}:{minutes:02}:{seconds:02}")
+        } else {
+            format!("{minutes:02}:{seconds:02}")
+        }
+    }
+
+    /// "2 of 4 focus sessions", for the cycle the card is in.  A long break is
+    /// the end of its cycle, so it reads as a full one rather than as zero.
+    pub fn cycle_text(&self) -> String {
+        let in_cycle = if self.phase == PomodoroPhase::LongBreak {
+            self.rounds
+        } else {
+            self.completed.rem_euclid(self.rounds)
+        };
+
+        format!("{in_cycle} of {} focus sessions", self.rounds)
+    }
+
+    /// Start or pause.  Returns whether the timer is running afterwards, which
+    /// is what the button's label is chosen by.
+    pub fn toggle(&mut self) -> bool {
+        self.running = !self.running;
+
+        self.running
+    }
+
+    /// Start a paused timer; a running one is left running.
+    pub fn start(&mut self) {
+        self.running = true;
+    }
+
+    /// Back to the first focus session of a fresh cycle, paused.
+    pub fn reset(&mut self) {
+        self.phase = PomodoroPhase::Focus;
+        self.remaining = self.focus;
+        self.completed = 0;
+        self.running = false;
+    }
+
+    /// Move to the next phase now.  A paused timer skips to a paused phase, and
+    /// a running one keeps running: the button says "skip", not "start".
+    pub fn skip(&mut self) {
+        self.advance(self.running);
+    }
+
+    /// One second of the timer.  Returns whether anything the card draws
+    /// changed, so a paused timer is not a repaint every second.
+    pub fn tick(&mut self) -> bool {
+        if !self.running {
+            return false;
+        }
+
+        if self.remaining > 1 {
+            self.remaining -= 1;
+
+            return true;
+        }
+
+        self.advance(self.auto);
+
+        true
+    }
+
+    /// Move to the phase that follows this one.  A finished focus session is
+    /// what a long break is counted in, so only a focus phase counts.
+    fn advance(&mut self, run: bool) {
+        if self.phase == PomodoroPhase::Focus {
+            self.completed = self.completed.saturating_add(1);
+            self.phase = if self.completed.is_multiple_of(self.rounds) {
+                PomodoroPhase::LongBreak
+            } else {
+                PomodoroPhase::ShortBreak
+            };
+        } else {
+            self.phase = PomodoroPhase::Focus;
+        }
+
+        self.remaining = self.duration();
+        self.running = run;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+
+/// The most buttons an actions card draws.  A card is a small thing; a menu of
+/// twenty commands is a launcher.
+pub const MAX_ACTIONS: usize = 12;
+
+/// One button an actions card draws.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActionButton {
+    pub label: String,
+    pub command: String,
+}
+
+/// The buttons a card named: `Label=command` entries separated by commas or
+/// newlines.
+///
+/// The first `=` separates the label from the command, so a command that
+/// carries one needs a label of its own (`Editor=env GEDIT=1 gedit`); an entry
+/// with no `=` is both its own label and its command.  Empty entries are not
+/// buttons, and the list stops at [`MAX_ACTIONS`].
+pub fn parse_actions(input: &str) -> Vec<ActionButton> {
+    input
+        .split([',', '\n'])
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .take(MAX_ACTIONS)
+        .map(|entry| match entry.split_once('=') {
+            Some((label, command)) => {
+                let label = label.trim();
+                let command = command.trim();
+
+                match (label.is_empty(), command.is_empty()) {
+                    (false, false) => ActionButton {
+                        label: label.to_owned(),
+                        command: command.to_owned(),
+                    },
+                    // `=command` names no button, and `Label=` runs nothing:
+                    // both are the entry as written, which is still a command.
+                    _ => ActionButton {
+                        label: entry.to_owned(),
+                        command: entry.to_owned(),
+                    },
+                }
+            }
+            None => ActionButton {
+                label: entry.to_owned(),
+                command: entry.to_owned(),
+            },
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Disk
+// ---------------------------------------------------------------------------
+
+/// The most mounts a disk card draws.
+pub const MAX_MOUNTS: usize = 6;
+
+/// One mount's usage, in bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskUsage {
+    pub mount: String,
+    pub total: u64,
+    pub available: u64,
+}
+
+impl DiskUsage {
+    /// The used bytes: the mount's size less what an unprivileged process can
+    /// still write, which is the number a person is looking for.
+    pub fn used(&self) -> u64 {
+        self.total.saturating_sub(self.available)
+    }
+
+    /// The share of the mount that is used, in whole percent.
+    pub fn percent(&self) -> u32 {
+        if self.total == 0 {
+            return 0;
+        }
+
+        (u128::from(self.used()) * 100 / u128::from(self.total)).min(100) as u32
+    }
+
+    /// "12.0 GiB free of 100.0 GiB", the line under the bar.
+    pub fn free_text(&self) -> String {
+        format!(
+            "{} free of {}",
+            format::human_bytes(self.available),
+            format::human_bytes(self.total)
+        )
+    }
+}
+
+/// The mounts a card was given: comma or newline separated, `/` when it named
+/// none, and at most [`MAX_MOUNTS`] of them.
+pub fn mount_list(input: &str) -> Vec<String> {
+    let mounts: Vec<String> = input
+        .split([',', '\n'])
+        .map(str::trim)
+        .filter(|mount| !mount.is_empty())
+        .take(MAX_MOUNTS)
+        .map(str::to_owned)
+        .collect();
+
+    if mounts.is_empty() {
+        vec!["/".to_owned()]
+    } else {
+        mounts
+    }
+}
+
+/// A mount's usage, read with `statvfs`.  `None` when the path cannot be read
+/// or reports no space at all, which is a mount the card says nothing about
+/// rather than one that is empty.
+pub fn disk_usage(mount: &str) -> Option<DiskUsage> {
+    let path = std::ffi::CString::new(mount).ok()?;
+    // SAFETY: `path` is a NUL-terminated C string that lives for the call, and
+    // `stats` points at a statvfs buffer this call fills in.  `statvfs` reads
+    // the path and writes the buffer, nothing else.
+    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
+
+    // SAFETY: the two pointers above are valid for the duration of the call.
+    if unsafe { libc::statvfs(path.as_ptr(), &mut stats) } != 0 {
+        return None;
+    }
+
+    let fragment = stats.f_frsize as u64;
+    let total = (stats.f_blocks as u64).saturating_mul(fragment);
+    let available = (stats.f_bavail as u64).saturating_mul(fragment);
+
+    // A mount that reports no blocks is not a mount a bar can be drawn for.
+    (total > 0).then(|| DiskUsage {
+        mount: mount.to_owned(),
+        total,
+        available,
+    })
 }
 
 // ---------------------------------------------------------------------------

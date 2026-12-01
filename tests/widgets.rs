@@ -39,6 +39,9 @@ fn the_kind_catalogue_is_the_c_factory_table() {
         ("world-clock", WidgetKind::WorldClock),
         ("stocks", WidgetKind::Stocks),
         ("custom", WidgetKind::Custom),
+        ("pomodoro", WidgetKind::Pomodoro),
+        ("actions", WidgetKind::Actions),
+        ("disk", WidgetKind::Disk),
     ] {
         assert_eq!(WidgetKind::from_name(name), Some(kind));
         assert_eq!(kind.name(), name);
@@ -46,7 +49,7 @@ fn the_kind_catalogue_is_the_c_factory_table() {
         assert!(!kind.glyph().is_empty());
     }
 
-    assert_eq!(WidgetKind::from_name("pomodoro"), None);
+    assert_eq!(WidgetKind::from_name("weatherradar"), None);
 }
 
 #[test]
@@ -710,6 +713,9 @@ fn the_added_kinds_are_in_the_catalogue_and_keep_their_cadence() {
         ("files", WidgetKind::Files, 60),
         ("news", WidgetKind::News, 1800),
         ("system", WidgetKind::System, 5),
+        ("pomodoro", WidgetKind::Pomodoro, 1),
+        ("actions", WidgetKind::Actions, 0),
+        ("disk", WidgetKind::Disk, 60),
     ] {
         assert_eq!(WidgetKind::from_name(name), Some(kind));
         assert_eq!(kind.name(), name);
@@ -1137,4 +1143,228 @@ fn an_empty_options_list_is_not_a_placement_mistake() {
     .expect("a clock with no options decodes");
 
     assert!(card.notes.is_empty(), "{:?}", card.notes);
+}
+
+#[test]
+fn a_pomodoro_walks_focus_short_break_and_a_long_break() {
+    // Four focus sessions, then the long break; auto keeps the next phase
+    // running, which is what makes the card a timer rather than a label.
+    let mut timer = widgets::Pomodoro::new(1, 1, 2, 4, true);
+
+    assert_eq!(timer.phase(), widgets::PomodoroPhase::Focus);
+    assert!(!timer.running(), "a timer starts paused");
+    assert_eq!(timer.remaining_text(), "01:00");
+    assert_eq!(timer.cycle_text(), "0 of 4 focus sessions");
+    assert_eq!(timer.progress(), 0.0);
+
+    // A paused timer does not tick and has nothing to repaint.
+    assert!(!timer.tick());
+
+    assert!(timer.toggle());
+    assert_eq!(timer.remaining_text(), "01:00", "the clock moves on a tick");
+
+    // Run the focus session out: the card moves to a short break that is
+    // already running because `auto` is set.  The first tick takes the timer
+    // to 00:59, and the sixtieth ends the session.
+    for _ in 0..60 {
+        assert!(timer.tick());
+    }
+
+    assert_eq!(timer.phase(), widgets::PomodoroPhase::ShortBreak);
+    assert!(timer.phase().is_break());
+    assert!(timer.running(), "auto starts the break");
+    assert_eq!(timer.remaining_text(), "01:00");
+    assert_eq!(timer.completed(), 1);
+
+    // The break runs out and the second focus session begins.
+    for _ in 0..60 {
+        timer.tick();
+    }
+
+    assert_eq!(timer.phase(), widgets::PomodoroPhase::Focus);
+    assert_eq!(timer.completed(), 1);
+    assert_eq!(timer.cycle_text(), "1 of 4 focus sessions");
+
+    // Skipping moves on at once; a running timer keeps running.
+    timer.skip();
+    assert_eq!(timer.phase(), widgets::PomodoroPhase::ShortBreak);
+    assert_eq!(timer.completed(), 2);
+    assert!(timer.running());
+
+    // Pause, skip through the phases to the fourth focus session, and finish
+    // it: four sessions done is the long break, and the cycle starts over.
+    timer.toggle();
+    assert!(!timer.running());
+
+    for _ in 0..3 {
+        timer.skip();
+    }
+
+    assert_eq!(timer.phase(), widgets::PomodoroPhase::Focus);
+    assert_eq!(timer.completed(), 3);
+    assert_eq!(timer.cycle_text(), "3 of 4 focus sessions");
+
+    timer.start();
+    for _ in 0..60 {
+        timer.tick();
+    }
+
+    assert_eq!(timer.phase(), widgets::PomodoroPhase::LongBreak);
+    assert_eq!(timer.completed(), 4);
+    assert_eq!(timer.cycle_text(), "4 of 4 focus sessions");
+    assert_eq!(timer.remaining_text(), "02:00");
+
+    timer.reset();
+    assert_eq!(timer.phase(), widgets::PomodoroPhase::Focus);
+    assert_eq!(timer.completed(), 0);
+    assert!(!timer.running());
+    assert_eq!(timer.remaining_text(), "01:00");
+}
+
+#[test]
+fn a_pomodoro_keeps_its_phase_lengths_inside_what_a_card_can_draw() {
+    let tiny = widgets::Pomodoro::new(0, 0, 0, 0, false);
+
+    assert_eq!(tiny.remaining_text(), "01:00", "a zero-minute focus is one");
+    assert_eq!(tiny.rounds(), 1);
+
+    let huge = widgets::Pomodoro::new(999, 999, 999, 99, false);
+
+    assert_eq!(
+        huge.remaining_text(),
+        "3:00:00",
+        "focus is capped at 180 minutes"
+    );
+    assert_eq!(huge.rounds(), 12);
+}
+
+#[test]
+fn an_actions_card_parses_labels_commands_and_its_limit() {
+    let actions = widgets::parse_actions(
+        "Reload=gagn --reload, Screenshot=grim /tmp/shot.png\nShell=foot, =nothing",
+    );
+
+    assert_eq!(actions.len(), 4);
+    assert_eq!(actions[0].label, "Reload");
+    assert_eq!(actions[0].command, "gagn --reload");
+    assert_eq!(actions[1].label, "Screenshot");
+    assert_eq!(actions[1].command, "grim /tmp/shot.png");
+    assert_eq!(actions[2].label, "Shell");
+    assert_eq!(actions[2].command, "foot");
+    // An entry with no label is both the button and the command.
+    assert_eq!(actions[3].label, "=nothing");
+    assert_eq!(actions[3].command, "=nothing");
+
+    assert!(widgets::parse_actions(" , \n ").is_empty());
+
+    let many = (0..30)
+        .map(|index| format!("B{index}=true"))
+        .collect::<Vec<_>>()
+        .join(",");
+
+    assert_eq!(widgets::parse_actions(&many).len(), widgets::MAX_ACTIONS);
+}
+
+#[test]
+fn a_storage_card_reads_mounts_and_prints_bytes_a_person_can_read() {
+    assert_eq!(widgets::mount_list(""), vec!["/".to_owned()]);
+    assert_eq!(
+        widgets::mount_list("/,/home\n/srv,/var"),
+        vec!["/", "/home", "/srv", "/var"]
+    );
+
+    assert_eq!(gagn::format::human_bytes(0), "0 B");
+    assert_eq!(gagn::format::human_bytes(512), "512 B");
+    assert_eq!(gagn::format::human_bytes(1024), "1.0 KiB");
+    assert_eq!(gagn::format::human_bytes(1536), "1.5 KiB");
+    assert_eq!(gagn::format::human_bytes(1024 * 1024), "1.0 MiB");
+    assert_eq!(
+        gagn::format::human_bytes(1024 * 1024 - 1),
+        "1.0 MiB",
+        "one byte short of a mebibyte still rounds up to 1.0, not 1024.0 KiB"
+    );
+    assert_eq!(gagn::format::human_bytes(3 * 1024 * 1024 * 1024), "3.0 GiB");
+
+    let usage = widgets::DiskUsage {
+        mount: "/".to_owned(),
+        total: 1000,
+        available: 250,
+    };
+
+    assert_eq!(usage.used(), 750);
+    assert_eq!(usage.percent(), 75);
+    assert_eq!(usage.free_text(), "250 B free of 1000 B");
+
+    let empty = widgets::DiskUsage {
+        mount: "/".to_owned(),
+        total: 0,
+        available: 0,
+    };
+
+    assert_eq!(empty.percent(), 0);
+    // `/` is a mount on every machine the tests run on, and reading one is
+    // what the card does; the numbers are the filesystem's business.
+    let root = widgets::disk_usage("/").expect("the root mount is readable");
+    assert!(root.total > 0);
+    assert!(root.percent() <= 100);
+    assert!(widgets::disk_usage("/definitely/not/a/mount").is_none());
+}
+
+#[test]
+fn a_drag_snaps_flush_to_an_edge_it_comes_close_to() {
+    let area = Area {
+        width: 1920,
+        height: 1080,
+    };
+
+    // Sixteen pixels from the left is still inside the magnet, so the card
+    // lands on 0; forty-eight is not, and keeps the grid.
+    assert_eq!(
+        widgets::drag_position((8, 64), (8.0, 0.0), (220, 240), area),
+        (0, 64)
+    );
+    assert_eq!(
+        widgets::drag_position((40, 64), (8.0, 0.0), (220, 240), area),
+        (48, 64)
+    );
+    // The far edges have the same magnet: eight pixels short of the right and
+    // bottom edges still land flush on them.
+    assert_eq!(
+        widgets::drag_position((1684, 824), (8.0, 8.0), (220, 240), area),
+        (1700, 840)
+    );
+    // A corner snaps on both axes at once.
+    assert_eq!(
+        widgets::drag_position((4, 4), (0.0, 0.0), (220, 240), area),
+        (0, 0)
+    );
+    // A card larger than its monitor is pinned to the top-left, not pushed off
+    // the far edge by the magnet.
+    assert_eq!(
+        widgets::drag_position((0, 0), (0.0, 0.0), (2000, 3000), area),
+        (0, 0)
+    );
+}
+
+#[test]
+fn clearing_the_done_rows_is_the_only_thing_it_removes() {
+    let mut reminders =
+        Reminders::parse("Water the plants,[x] Read the manual,[X] Ship it,Call mum");
+
+    assert_eq!(reminders.clear_done(), 2);
+    assert_eq!(reminders.len(), 2);
+    assert_eq!(
+        reminders.rows(),
+        vec![
+            widgets::ReminderRow {
+                text: "Water the plants".to_owned(),
+                done: false,
+            },
+            widgets::ReminderRow {
+                text: "Call mum".to_owned(),
+                done: false,
+            },
+        ]
+    );
+    assert_eq!(reminders.clear_done(), 0, "nothing left to clear");
 }

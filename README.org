@@ -25,7 +25,7 @@ no shell to host them, no daemon to configure and no GUI to click through.
 keep within reach.
 #+end_quote
 
-| *What* | Layer-shell widget cards: sixteen kinds, drawn by one small program |
+| *What* | Layer-shell widget cards: nineteen kinds, drawn by one small program |
 | *Who*  | People on Wayland (niri, Hyprland, Sway, River, …) who would like their desktop to be informative without becoming a cockpit |
 | *Why*  | Because a widget is a thing you look at, not a thing you administer — so its configuration is a file you can read and a save is all it takes |
 | *Cost* | One process, one settings file you already know how to edit, and nothing else to install |
@@ -53,7 +53,7 @@ Skål.
 
 * Features
 
-** Sixteen kinds of card
+** Nineteen kinds of card
 
 Everything a desktop asks for, and no more:
 
@@ -61,18 +61,43 @@ Everything a desktop asks for, and no more:
 | Notes        | Reminders    | World Clock | Stocks      |
 | Now Playing  | Visualizer   | Media       | Photos      |
 | Files        | News         | System      | Custom      |
+| Pomodoro     | Actions      | Storage     |             |
 
 Each is a real card and not a mock-up: the calendar lays a month out
 Monday-first with ISO week numbers, the visualizer drives one =cava= process,
 Now Playing follows an MPRIS player, System reads =/proc=, Custom runs a
-command and shows what it prints.
+command and shows what it prints, Storage reads each mount's =statvfs= and
+Pomodoro is a focus timer with a start, a pause, a skip and a reset.
+
+** Cards you can actually use
+
+The cards are not pictures of controls.  What looks like a button is one:
+
+- *Pomodoro* runs the cycle: =Start= and =Pause=, =Skip= to the next phase and
+  =Reset= for a fresh cycle, with the round count and a progress line, and a
+  break drawn in its own colour.
+- *Actions* is a grid of the commands you named.  Press a button and the
+  command runs; the header's tooltip is the command, so a card of four buttons
+  is a small launcher you can read before you press anything.
+- *Photos* steps with =‹= and =›=, pauses with the =⏸= button, and still
+  answers the scroll wheel and a click (which opens the picture).
+- *Reminders* ticks a row to mark it done, and =Clear done= removes the rows
+  that are finished, saving the new list to the state file.
+- *Calendar* steps months, returns to today, *Media* seeks and skips, *Files*
+  and *News* open what they list.
+- A card can run a command on a click, a middle click, a right click or a
+  scroll, and every card has a =⋮= menu with =Refresh now=, =Reset position=
+  and =Hide this widget=.
 
 ** Cards you can actually place
 
 - One bottom-layer surface per card, anchored at its configured or saved
   position.
-- Drag a card by its grip; it snaps to an 8 px grid and stays inside its
-  monitor.
+- Drag a card by its grip; it snaps to an 8 px grid, and snaps flush when it
+  comes within 16 px of an edge or a corner of its monitor, so a card can sit
+  exactly in the corner it looks like it is in.
+- Double-click the grip to send a card back to the place the settings file
+  gives it, without opening its menu.
 - The position is remembered per monitor in a state file, so a drag survives a
   restart.
 - Unplug a monitor and the card falls back to the last place it was seen;
@@ -180,10 +205,10 @@ sudo apt install cargo rustc pkg-config libgtk-4-dev libgtk4-layer-shell-dev \
                  guile-3.0-dev libwayland-dev libglib2.0-dev
 
 ln -s packaging/debian debian
-dpkg-buildpackage -b -uc -us       # -> ../gagn_0.6.1-1_amd64.deb
+dpkg-buildpackage -b -uc -us       # -> ../gagn_0.7.0-1_amd64.deb
 rm debian
 
-sudo apt install ../gagn_0.6.1-1_amd64.deb
+sudo apt install ../gagn_0.7.0-1_amd64.deb
 #+end_src
 
 Two caveats, both about the toolchain rather than about gagn: the crate needs
@@ -245,8 +270,8 @@ source directory, so make one from the tag:
 #+begin_src sh
 topdir=$(mktemp -d)
 mkdir -p "$topdir/SOURCES"
-git archive --format=tar.gz --prefix=gagn-0.6.1/ \
-    -o "$topdir/SOURCES/gagn-0.6.1.tar.gz" HEAD
+git archive --format=tar.gz --prefix=gagn-0.7.0/ \
+    -o "$topdir/SOURCES/gagn-0.7.0.tar.gz" HEAD
 rpmbuild -bb --define "_topdir $topdir" packaging/opensuse/gagn.spec
 #+end_src
 
@@ -336,7 +361,7 @@ and =GAGN_SCHEME_DIR= overrides both.
 ** Check that it arrived
 
 #+begin_src sh
-gagn --version            # gagn 0.6.1
+gagn --version            # gagn 0.7.0
 gagn --print-cards        # the cards your settings describe, no display needed
 #+end_src
 
@@ -378,7 +403,7 @@ Not on the desktop yet?  =gagn --print-cards= tells you what the file decoded
 into, without needing a compositor at all:
 
 #+begin_example
-gagn 0.6.1 · /home/joe/.config/gagn/settings.scm
+gagn 0.7.0 · /home/joe/.config/gagn/settings.scm
 skin foreground=none background=#181b22 accent=#7aa2f7 border_color=rgba(255, 255, 255, 0.09) radius=14 opacity=0.92 blur=20 shine=0.3 reflection=0.1 flare=0.4 font=none font_size=none frost=off
 2 card(s)
 card 0: clock (widget-clock-0) at (40, 64) 220x240 on default, size medium, anchor top-left
@@ -677,10 +702,11 @@ whole surface.  That is the compositor's rectangle, not the card's.
 
 ** Cards and where they go
 
-Sixteen constructors: =clock=, =calendar=, =weather=, =battery=, =notes=,
+Nineteen constructors: =clock=, =calendar=, =weather=, =battery=, =notes=,
 =reminders=, =world-clock=, =stocks=, =now-playing=, =visualizer=, =media=,
-=photos=, =files=, =news=, =system= and =custom=.  A kind this build has no
-constructor for is still expressible with =(card 'kind #:option value ...)=.
+=photos=, =files=, =news=, =system=, =custom=, =pomodoro=, =actions= and
+=disk=.  A kind this build has no constructor for is still expressible with
+=(card 'kind #:option value ...)=.
 
 Every card takes the same placement keys:
 
@@ -718,6 +744,8 @@ A card that names no size takes its kind's standard size:
 | reminders   | 340 × 300 | files       | 320 × 260 |
 | world-clock | 260 × 260 | news        | 340 × 300 |
 | system      | 280 × 280 | custom      | 320 × 220 |
+| pomodoro    | 300 × 240 | actions     | 300 × 220 |
+| disk        | 300 × 220 |             |           |
 
 ** What every card understands
 
@@ -758,6 +786,9 @@ not name still comes from the skin.
 | news                  | =#:feeds=, =#:url=, =#:limit=                           | RSS/Atom feeds and how many headlines                                      |
 | system                | none                                                    | the machine's own readings; no options                                      |
 | custom                | =#:exec=, =#:empty=, =#:interval=                       | the command to run, what to say when it prints nothing, and its cadence     |
+| pomodoro              | =#:focus=, =#:break=, =#:long-break=, =#:rounds=, =#:auto?=, =#:start?= | the minutes in each phase, focus sessions per cycle, whether the next phase starts by itself, and whether the timer is already running |
+| actions               | =#:actions=, =#:columns=                                | =Label=command= entries separated by commas or newlines, and buttons per row |
+| disk                  | =#:mounts=, =#:limit=                                   | mount points to read (the first two by default) and how many to draw        |
 
 Paths in a settings file (=notes=, =photos=, =custom=) are taken literally:
 =gagn= does not expand =~=, so write =/home/you/todo.md= rather than
@@ -782,7 +813,24 @@ Some examples of the ones with a personality:
 
 ;; a visualizer that mirrors itself and keeps peaks
 (visualizer #:bars 48 #:framerate 60 #:mirror? #t #:peaks? #t)
+
+;; a focus timer: 50 minutes of work, 10 of rest, a long break after three
+(pomodoro #:focus 50 #:break 10 #:long-break 20 #:rounds 3)
+
+;; four buttons, and nothing to remember about a terminal
+(actions #:actions "Lock=swaylock -f,Screenshot=grim ~/shot.png,Notes=foot -e notes,Sleep=systemctl suspend"
+         #:columns 2)
+
+;; how much room is left, where it matters
+(disk #:mounts "/,/home" #:limit 2)
 #+end_src
+
+The =pomodoro= timer is runtime state: it starts when you press =Start= (or at
+once with =#:start? #t=), and a settings save that changes the card builds it
+again from the top.  An =actions= entry is split at its first =, so a command
+that carries an = of its own wants a label: =Editor=GEDIT=1 emacs=.  A command
+with a comma in it wants =#:options= or a small script, because commas separate
+the buttons.
 
 ** Refresh cadence
 
@@ -791,13 +839,13 @@ Every card has a cadence that suits its reading, and =#:interval= overrules it.
 
 | Cadence  | Kinds                                                                |
 |----------+----------------------------------------------------------------------|
-| 1 s      | clock, media                                                          |
+| 1 s      | clock, media, pomodoro (while the timer runs)                          |
 | 5 s      | now-playing, system                                                   |
 | 30 s     | battery, world-clock, photos (notes with a =#:file=)                    |
-| 60 s     | calendar, files                                                       |
+| 60 s     | calendar, files, disk                                                 |
 | 300 s    | stocks, custom (never faster than 5 s)                                 |
 | 1800 s   | weather, news                                                         |
-| once     | notes without a file, reminders, visualizer                            |
+| once     | notes without a file, reminders, visualizer, actions                   |
 
 ** Keys nothing owns
 
@@ -824,7 +872,7 @@ gagn --check --config ~/.config/gagn/settings.scm
 #+end_src
 
 #+begin_example
-gagn 0.6.1 · /home/joe/.config/gagn/settings.scm
+gagn 0.7.0 · /home/joe/.config/gagn/settings.scm
 card 0: clock (home-clock) at (40, 64) 220x240 on default, size medium, anchor top-left
 card 1: weather (widget-weather-1) at (40, 320) 340x220 on default, size medium, anchor top-left
 2 card(s)
@@ -990,6 +1038,8 @@ control socket and the theme, module by module.
 | A settings file that draws nothing | Every row needs a kind; a row that is not a card is left out.  =--print-cards= says which rows survived |
 | An option seems ignored | =gagn --check= names the key and suggests the one it meant; =--describe-widget KIND= lists the real ones |
 | A card will not come back | It was hidden from its =⋮= menu or with =--hide-widget=.  =gagn --widgets= lists it, =gagn --show-widget ID= shows it |
+| A pomodoro starts over when the file is saved | Its remaining time is runtime state: a save that changes that card builds it again.  =#:start? #t= starts it with the card |
+| An actions button does nothing | Its command runs through the shell; =gagn --check= warns about an empty =#:actions=, and the button's tooltip is the exact command it runs |
 | =an error this program does not know= | A =widgets.json= with a version other than 1 |
 | =(gagn config)= or =(gagn theme)= is not found | The Scheme modules are not on the load path: =GAGN_SCHEME_DIR= names a module tree, a debug build finds the checkout, and an install puts them under =share/guile/site/3.0= |
 | Cards are flat and blurless | The compositor needs a layer rule matching the =whelk-widget= namespace; the frost section above has the rules |
