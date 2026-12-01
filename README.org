@@ -180,10 +180,10 @@ sudo apt install cargo rustc pkg-config libgtk-4-dev libgtk4-layer-shell-dev \
                  guile-3.0-dev libwayland-dev libglib2.0-dev
 
 ln -s packaging/debian debian
-dpkg-buildpackage -b -uc -us       # -> ../gagn_0.6.0-1_amd64.deb
+dpkg-buildpackage -b -uc -us       # -> ../gagn_0.6.1-1_amd64.deb
 rm debian
 
-sudo apt install ../gagn_0.6.0-1_amd64.deb
+sudo apt install ../gagn_0.6.1-1_amd64.deb
 #+end_src
 
 Two caveats, both about the toolchain rather than about gagn: the crate needs
@@ -245,8 +245,8 @@ source directory, so make one from the tag:
 #+begin_src sh
 topdir=$(mktemp -d)
 mkdir -p "$topdir/SOURCES"
-git archive --format=tar.gz --prefix=gagn-0.6.0/ \
-    -o "$topdir/SOURCES/gagn-0.6.0.tar.gz" HEAD
+git archive --format=tar.gz --prefix=gagn-0.6.1/ \
+    -o "$topdir/SOURCES/gagn-0.6.1.tar.gz" HEAD
 rpmbuild -bb --define "_topdir $topdir" packaging/opensuse/gagn.spec
 #+end_src
 
@@ -336,7 +336,7 @@ and =GAGN_SCHEME_DIR= overrides both.
 ** Check that it arrived
 
 #+begin_src sh
-gagn --version            # gagn 0.6.0
+gagn --version            # gagn 0.6.1
 gagn --print-cards        # the cards your settings describe, no display needed
 #+end_src
 
@@ -378,7 +378,7 @@ Not on the desktop yet?  =gagn --print-cards= tells you what the file decoded
 into, without needing a compositor at all:
 
 #+begin_example
-gagn 0.6.0 · /home/joe/.config/gagn/settings.scm
+gagn 0.6.1 · /home/joe/.config/gagn/settings.scm
 skin foreground=none background=#181b22 accent=#7aa2f7 border_color=rgba(255, 255, 255, 0.09) radius=14 opacity=0.92 blur=20 shine=0.3 reflection=0.1 flare=0.4 font=none font_size=none frost=off
 2 card(s)
 card 0: clock (widget-clock-0) at (40, 64) 220x240 on default, size medium, anchor top-left
@@ -626,13 +626,30 @@ The finish a card is drawn with; the defaults are the ones
 
 A Wayland client cannot blur what is behind it, so the *backdrop blur* is your
 compositor's job and the *glass* is =gagn='s.  Ask your compositor to blur the
-cards by their layer-shell namespace, =whelk-widget=:
+cards by their layer-shell namespace, =whelk-widget=, and to round that blur and
+its shadow to the card's own radius.  A compositor blurs and shadows the
+*surface rectangle*: without a radius, the blur and the shadow show as a hard
+square behind a rounded card, which is the rectangle that makes a frosted pane
+look pasted on.  Match =#:radius= (20 unless your skin says otherwise):
 
 #+begin_src conf
-# niri
+# niri -- 20 is the default #:radius; use yours if you changed it
 layer-rule {
     match namespace="^whelk-widget$"
-    background-effect { blur true }
+    geometry-corner-radius 20
+    shadow {
+        on
+        softness 24
+        spread 0
+        offset x=0 y=12
+        color "#00000066"
+    }
+    background-effect {
+        blur true
+        xray false
+        saturation 1.6
+        noise 0.03
+    }
 }
 
 # Hyprland
@@ -644,6 +661,19 @@ layer_effects "whelk-widget" {
     blur enable
 }
 #+end_src
+
+A card is one shape all the way down: the pane's rounded corners, its hairline
+border and everything inside it (a photo, a drawing area, a row that reached the
+edge) are clipped by the same radius, so no child can paint a square corner over
+the rounding.  What the compositor adds on top -- the blur and the shadow -- is
+the one part =gagn= cannot clip for it, which is what =geometry-corner-radius=
+above is for.
+
+A card that asks for =#:transparent? #t= has no pane of its own.  niri still
+blurs the surface rectangle behind it, so the card shows a blurred patch where
+the desktop should be; =ignorealpha= is what tells Hyprland to mask that out,
+and a compositor without such a knob will always paint its effects over the
+whole surface.  That is the compositor's rectangle, not the card's.
 
 ** Cards and where they go
 
@@ -794,7 +824,7 @@ gagn --check --config ~/.config/gagn/settings.scm
 #+end_src
 
 #+begin_example
-gagn 0.6.0 · /home/joe/.config/gagn/settings.scm
+gagn 0.6.1 · /home/joe/.config/gagn/settings.scm
 card 0: clock (home-clock) at (40, 64) 220x240 on default, size medium, anchor top-left
 card 1: weather (widget-weather-1) at (40, 320) 340x220 on default, size medium, anchor top-left
 2 card(s)
@@ -963,6 +993,7 @@ control socket and the theme, module by module.
 | =an error this program does not know= | A =widgets.json= with a version other than 1 |
 | =(gagn config)= or =(gagn theme)= is not found | The Scheme modules are not on the load path: =GAGN_SCHEME_DIR= names a module tree, a debug build finds the checkout, and an install puts them under =share/guile/site/3.0= |
 | Cards are flat and blurless | The compositor needs a layer rule matching the =whelk-widget= namespace; the frost section above has the rules |
+| A hard rectangle or square halo behind a card | The compositor is blurring and shadowing the surface rectangle: give the rule =geometry-corner-radius= (niri) set to the card's =#:radius=, or mask it with =ignorealpha= (Hyprland) |
 
 Anything the program refuses is printed to stderr with the reason; a running
 desktop is never disturbed by a bad file.
@@ -983,6 +1014,7 @@ desktop is never disturbed by a bad file.
 | =src/mpris.rs=, =src/command.rs=, =src/format.rs=, =src/json.rs=, =src/sources.rs= | the readers the cards share |
 | =src/visualizer.rs= | one cava process per visualizer card |
 | =src/skin.rs=, =src/style.rs=, =src/frost.rs= | the host palette turned into a card stylesheet |
+| =src/roundclip.rs= | the widget that clips a card, and the pictures in it, to the card's rounded shape |
 | =src/theme.rs=, =src/guile.rs= | =(gagn theme)=, =(gagn config)= and the one Guile boundary |
 | =src/guile/sys.rs= | the small, audited libguile C ABI |
 | =scheme/gagn/config.scm= | the settings language: =gagn!=, =skin=, =frost= and the card constructors |

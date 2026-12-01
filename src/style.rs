@@ -43,6 +43,7 @@ pub fn css(widget_id: &str, skin: &Skin, root_class: &str, extra_css: Option<&st
     let root = format!("window#{widget_id} .{root_class}");
     let mut output = String::new();
 
+    append_stage(&mut output, widget_id);
     append_material(&mut output, skin, &root, root_class);
 
     if let Some(extra_css) = extra_css.filter(|value| !value.is_empty()) {
@@ -52,6 +53,30 @@ pub fn css(widget_id: &str, skin: &Skin, root_class: &str, extra_css: Option<&st
     }
 
     output
+}
+
+/// The window is a stage, not a pane: every pixel the rounded card does not
+/// cover has to stay transparent.
+///
+/// The card's own `border-radius` leaves four transparent corners, and a GTK
+/// theme is free to paint the `window` node -- a window background colour, a
+/// CSD shadow, a border.  Any of those turns the corners into the pale arcs and
+/// hard rectangles that made a frosted card look like a translucent tile on a
+/// solid rectangle.  A `.whelk-surface` class rule is not enough: a theme can
+/// write `window.background` and win on specificity.  An id selector outranks
+/// every rule a theme can write about a window.
+fn append_stage(output: &mut String, widget_id: &str) {
+    let _ = writeln!(
+        output,
+        "window#{widget_id},\n\
+         window#{widget_id}.background,\n\
+         window#{widget_id}.csd {{\n  \
+         background-color: transparent;\n  \
+         background-image: none;\n  \
+         box-shadow: none;\n  \
+         border: none;\n\
+         }}"
+    );
 }
 
 fn append_material(output: &mut String, bar: &Skin, selector: &str, root_class: &str) {
@@ -335,6 +360,24 @@ mod tests {
             ..frost::Frost::default()
         };
         assert_eq!(automatic_ink(Some("#161a24"), &strong_white), "#11131a");
+    }
+
+    #[test]
+    fn the_window_around_a_card_paints_nothing() {
+        let generated = css("whelk-test", &Skin::default(), "whelk-widget-card", None);
+
+        // The id selector is what outranks a theme's own window rule; the
+        // stage rule has to come before the card's own material so a card can
+        // never inherit the clearing.
+        assert!(generated.starts_with("window#whelk-test,"), "{generated}");
+        assert!(
+            generated.contains("window#whelk-test.background"),
+            "{generated}"
+        );
+        assert!(generated.contains("background-color: transparent;"));
+        assert!(generated.contains("background-image: none;"));
+        assert!(generated.contains("box-shadow: none;"));
+        assert!(generated.contains("border: none;"));
     }
 
     #[test]

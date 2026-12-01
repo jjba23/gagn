@@ -102,10 +102,19 @@ card wears.  It arrives one of two ways: a =widgets.json= snapshot carries the
 first bar's copy, or =scheme/gagn/config.scm= builds one from a
 =(skin ...)= record and =src/document.rs= decodes it with the same rules.
 =src/style.rs= turns it into one stylesheet scoped to the card's window id;
-=src/widgets.rs= can overlay a card's own skin keys on that copy, and
-=src/desktopwidgets.rs= adds the transparency rules last.  The structural rules
-live in =CARD_CSS= and are installed once per display; a material change
-replaces them.
+that sheet starts by clearing the window itself (an id selector, so a theme
+cannot paint a background, a CSD shadow or a border behind a rounded card) and
+then paints the pane.  =src/widgets.rs= can overlay a card's own skin keys on
+that copy, and =src/desktopwidgets.rs= adds the transparency rules last.  The
+structural rules live in =CARD_CSS= and are installed once per display; a
+material change replaces them.
+
+The window's stage is a =src/roundclip.rs= =RoundedClip=, a one-child widget
+that clips to the same radius the stylesheet draws.  CSS rounds a widget's own
+background and border but does not clip its children, so the clip is what keeps
+a photo, the media artwork or any row that reached the edge from painting a
+square corner over the card's rounding; the photos and media cards wrap their
+=GtkPicture= in the same widget for their own 8-9 px corners.
 
 * The settings language
 

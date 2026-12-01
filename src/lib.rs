@@ -50,6 +50,7 @@ pub mod guile;
 pub mod json;
 pub mod memorybar;
 pub mod mpris;
+pub mod roundclip;
 pub mod settings;
 pub mod skin;
 pub mod sources;

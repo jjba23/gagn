@@ -32,6 +32,7 @@ use crate::command;
 use crate::cpubar;
 use crate::memorybar;
 use crate::mpris::{self, Control, Mpris, Reading};
+use crate::roundclip::RoundedClip;
 use crate::skin::Skin;
 use crate::sources;
 use crate::style;
@@ -49,9 +50,13 @@ use crate::widgetstate;
 const CARD_CSS: &str = "
     /* The window is a transparent stage; the card inside it is the pane.  A
      * GTK window without this rule paints its theme background in the corners
-     * outside the rounded card. */
+     * outside the rounded card.  Background images, a CSD shadow and a border
+     * are cleared too: any of them is a rectangle drawn behind the rounding. */
     .whelk-surface {
         background-color: transparent;
+        background-image: none;
+        box-shadow: none;
+        border: none;
     }
     .whelk-widget-card {
         padding: 14px;
@@ -965,9 +970,15 @@ impl Card {
             })
         };
 
-        // The drag gesture reads the card back off its window, so the tree is
-        // in place before the controller is attached.
-        window.set_child(Some(&card));
+        // The window's stage is the clip: the card's own stylesheet rounds its
+        // background and border, but only a real clip keeps a child -- a
+        // photo, a drawing area, a header rule -- from painting a square
+        // corner over that rounding.  The drag gesture reads the card back off
+        // its window, so the tree is in place before the controller is
+        // attached.
+        let stage = RoundedClip::new(&card, effective_skin(style, config).radius);
+
+        window.set_child(Some(&stage));
 
         if let Some(grip) = grip(&card) {
             attach_drag(
@@ -1427,6 +1438,16 @@ fn scroll(card: &gtk::Box, up: Option<String>, down: Option<String>) {
     card.add_controller(controller);
 }
 
+/// The card inside a card's window: the window holds a rounded stage, and the
+/// card is that stage's child.
+fn card_in(window: &gtk::ApplicationWindow) -> Option<gtk::Box> {
+    window
+        .child()
+        .and_downcast::<RoundedClip>()
+        .and_then(|stage| stage.child())
+        .and_downcast::<gtk::Box>()
+}
+
 fn attach_drag(
     grip: &gtk::Label,
     window: &gtk::ApplicationWindow,
@@ -1442,7 +1463,7 @@ fn attach_drag(
     drag.set_button(gtk::gdk::BUTTON_PRIMARY);
 
     {
-        let Some(card) = window.child().and_downcast::<gtk::Box>() else {
+        let Some(card) = card_in(window) else {
             return;
         };
         let handle = grip.clone();
@@ -1472,7 +1493,7 @@ fn attach_drag(
     }
 
     {
-        let Some(card) = window.child().and_downcast::<gtk::Box>() else {
+        let Some(card) = card_in(window) else {
             return;
         };
         let handle = grip.clone();
@@ -1587,6 +1608,19 @@ fn current_area(window: Option<&gtk::ApplicationWindow>, configured: &str) -> Ar
     area_for(configured, at_surface.as_deref(), &monitors)
 }
 
+/// The material one card actually wears: the host's palette, then whatever the
+/// card itself named.  The window's rounded clip has to use the same radius the
+/// stylesheet draws, so both sides ask this one function.
+fn effective_skin(style: &Skin, config: &WidgetConfig) -> Skin {
+    let mut skin = style.clone();
+
+    if let Some(material) = config.skin() {
+        material.apply(&mut skin);
+    }
+
+    skin
+}
+
 fn install_skin(
     widget_id: &str,
     style: &Skin,
@@ -1594,13 +1628,7 @@ fn install_skin(
     config: &WidgetConfig,
 ) -> Option<gtk::CssProvider> {
     let display = gtk::gdk::Display::default()?;
-    // A card is skinned from the host's palette so the desktop looks like one
-    // shell; a card that named its own material changes only what it named.
-    let mut skin = style.clone();
-
-    if let Some(material) = config.skin() {
-        material.apply(&mut skin);
-    }
+    let skin = effective_skin(style, config);
 
     install_card_rules(&display, theme);
 
@@ -3034,6 +3062,13 @@ fn rounded_bar(cairo: &gtk::cairo::Context, x: f64, top: f64, width: f64, height
     let _ = cairo.fill();
 }
 
+/// The corner radius of a photo in a card, in logical pixels.  It matches the
+/// `border-radius` the structural stylesheet gives `.whelk-widget-photo`.
+const PHOTO_RADIUS: i32 = 9;
+
+/// The corner radius of the artwork beside a track, in logical pixels.
+const MEDIA_ART_RADIUS: i32 = 8;
+
 fn build_media(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::SourceId> {
     let art = gtk::Picture::new();
     let title = label("Nothing playing", "whelk-widget-media-title", 0.0);
@@ -3050,11 +3085,16 @@ fn build_media(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sour
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     let text = gtk::Box::new(gtk::Orientation::Vertical, 4);
 
-    art.add_css_class("whelk-widget-media-art");
     art.set_content_fit(gtk::ContentFit::Cover);
     art.set_can_shrink(true);
-    art.set_size_request(76, 76);
-    art.set_visible(false);
+    // A GtkPicture's texture is not clipped by `border-radius`; the frame is
+    // what actually rounds the artwork, and what gets shown and hidden since
+    // the picture alone would leave the frame's tinted square behind.
+    let art_frame = RoundedClip::new(&art, MEDIA_ART_RADIUS);
+
+    art_frame.add_css_class("whelk-widget-media-art");
+    art_frame.set_size_request(76, 76);
+    art_frame.set_visible(false);
     title.set_hexpand(true);
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -3062,7 +3102,7 @@ fn build_media(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sour
     text.set_hexpand(true);
     text.append(&title);
     text.append(&detail);
-    top.append(&art);
+    top.append(&art_frame);
     top.append(&text);
 
     scale.add_css_class("whelk-widget-media-scale");
@@ -3094,6 +3134,7 @@ fn build_media(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sour
     card.append(&player);
 
     let weak_art = art.downgrade();
+    let weak_art_frame = art_frame.downgrade();
     let weak_title = title.downgrade();
     let weak_detail = detail.downgrade();
     let weak_scale = scale.downgrade();
@@ -3104,6 +3145,7 @@ fn build_media(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sour
     let artwork = Rc::new(RefCell::new(None));
     let seeking = Rc::new(Cell::new(false));
     let callback_art = weak_art.clone();
+    let callback_art_frame = weak_art_frame.clone();
     let callback_title = weak_title.clone();
     let callback_detail = weak_detail.clone();
     let callback_scale = weak_scale.clone();
@@ -3118,6 +3160,7 @@ fn build_media(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sour
         paint_media(
             reading,
             &callback_art,
+            &callback_art_frame,
             &callback_artwork,
             &callback_title,
             &callback_detail,
@@ -3133,6 +3176,7 @@ fn build_media(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sour
     paint_media(
         &engine.reading(),
         &weak_art,
+        &weak_art_frame,
         &artwork,
         &weak_title,
         &weak_detail,
@@ -3236,6 +3280,7 @@ fn build_media(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sour
 fn paint_media(
     reading: &Reading,
     art: &gtk::glib::WeakRef<gtk::Picture>,
+    art_frame: &gtk::glib::WeakRef<RoundedClip>,
     artwork: &Rc<RefCell<Option<PathBuf>>>,
     title: &gtk::glib::WeakRef<gtk::Label>,
     detail: &gtk::glib::WeakRef<gtk::Label>,
@@ -3263,12 +3308,14 @@ fn paint_media(
     let wanted = reading.track.art_url.as_deref().and_then(mpris::art_path);
 
     if *artwork.borrow() != wanted {
-        if let Some(picture) = art.upgrade() {
-            if let Some(path) = wanted.as_ref() {
-                picture.set_filename(Some(path.as_path()));
-            }
+        if let Some(picture) = art.upgrade()
+            && let Some(path) = wanted.as_ref()
+        {
+            picture.set_filename(Some(path.as_path()));
+        }
 
-            picture.set_visible(wanted.is_some());
+        if let Some(frame) = art_frame.upgrade() {
+            frame.set_visible(wanted.is_some());
         }
 
         *artwork.borrow_mut() = wanted;
@@ -3459,23 +3506,30 @@ fn build_photos(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sou
     let count = label("", "whelk-widget-photo-count", 1.0);
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
 
-    picture.add_css_class("whelk-widget-photo");
     picture.set_content_fit(gtk::ContentFit::Cover);
     picture.set_can_shrink(true);
     picture.set_hexpand(true);
     picture.set_vexpand(true);
-    picture.set_size_request(-1, 150);
+    // `border-radius` on a GtkPicture rounds the box behind the texture, not
+    // the texture: the photo itself kept four hard square corners.  The frame
+    // is the clip that makes the rounding real.
+    let frame = RoundedClip::new(&picture, PHOTO_RADIUS);
+
+    frame.add_css_class("whelk-widget-photo");
+    frame.set_hexpand(true);
+    frame.set_vexpand(true);
+    frame.set_size_request(-1, 150);
     caption.set_hexpand(true);
     caption.set_ellipsize(gtk::pango::EllipsizeMode::End);
     footer.append(&caption);
     footer.append(&count);
-    card.append(&picture);
+    card.append(&frame);
     card.append(&footer);
 
     if files.is_empty() {
         caption.set_text("No pictures — set #:path to a folder.");
         count.set_text("");
-        picture.set_visible(false);
+        frame.set_visible(false);
 
         return None;
     }
@@ -4376,6 +4430,8 @@ mod card_style_tests {
     fn a_rounded_card_has_a_transparent_stage() {
         assert!(CARD_CSS.contains(".whelk-surface"));
         assert!(CARD_CSS.contains("background-color: transparent;"));
+        assert!(CARD_CSS.contains("background-image: none;"));
+        assert!(CARD_CSS.contains("box-shadow: none;"));
     }
 
     #[test]
