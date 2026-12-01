@@ -16,7 +16,7 @@
 #
 
 Name:           gagn
-Version:        0.7.0
+Version:        0.7.1
 Release:        0
 Summary:        Floating desktop widget cards in Rust, GTK4 and GNU Guile Scheme
 License:        MIT
@@ -91,6 +91,13 @@ scripts/install.sh --prefix /usr --destdir %{buildroot} --no-build
 %{_datadir}/guile/site/3.0/gagn
 
 %changelog
+* Tue Dec 01 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.7.1
+- New upstream release: the README is the front door now
+- Reorganised around the first five seconds, with a real animated demo, an
+  install chooser, six recipes, an FAQ and an "if nothing appears" fallback
+- The installer and the Nix and Guix packages install docs/demo.gif
+- No runtime code changed
+
 * Tue Dec 01 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.7.0
 - New upstream release: cards you can press
 - Pomodoro (Start/Pause, Skip, Reset; focus, short and long breaks), Actions (a

@@ -7,6 +7,70 @@ All notable changes to gagn, the project formerly known as bibelot. Changes are 
 
 This project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+* v0.7.1 (2026-12-01)
+
+** A front door worth opening: the README, rewritten
+
+*** Added
+
+- *An animated demo at the top.*  =docs/demo.gif= is a real capture of seven
+  cards on a running desktop: a clock with seconds, a pomodoro counting down, a
+  pad of command buttons, a calendar, two storage bars, a slideshow stepping and
+  a checklist with its =Clear done= button.  The reader sees the program work
+  before reading a word about it.
+
+- *Recipes.*  Six complete =(gagn! ...)= calls people actually run: a focus
+  timer beside the buttons you press all day, the mounts that matter, a clock
+  and the weather, a note that follows a file, a slideshow anchored to a corner,
+  and one card per monitor.
+
+- *An FAQ.*  GNOME and KDE (and why layer-shell matters), whether you have to
+  know Scheme, why nothing blurs, whether this is a daemon, and what happens to
+  a settings file across an update.
+
+- *An install chooser.*  One table names every way in — Guix, Nix, Debian,
+  Void, Arch, an RPM, a checkout — before the detailed instructions for each.
+
+- *A "Why you will like it" list and a "Where to look" map* under the
+  five-second table, so a visitor can decide what to read next without scrolling
+  through the manual.
+
+*** Changed
+
+- *The front page is built around the first five seconds.*  Banner, badges, the
+  demo, one paragraph of what gagn is, the =What/Who/Why/Cost= table, then the
+  reasons to try it — the deep manual now starts after the reader knows whether
+  they want one.
+
+- *Requirements moved under Install,* and the Quick start is three numbered
+  steps with an "If nothing appears" fallback that sends a new owner to
+  =--print-cards= and =--check= before the troubleshooting table.
+
+- *Contributing now says what help looks like when it is not Rust* — a settings
+  file that shows something odd, a compositor rule that made the glass look
+  right, a paragraph that cost ten minutes — and the good-first-contributions
+  list asks for recipes and screenshots as well as code.
+
+- *The license section says what MIT means here:* no CLA, no contributor
+  paperwork, and the code stays yours to change.
+
+- *=scripts/install.sh=, =default.nix= and =guix.scm= install =docs/demo.gif=
+  beside the banner and the screenshot, so a packaged gagn carries the README's
+  demo with it.
+
+*** Verified
+
+- The demo GIF was captured on niri at scale 1.2 from a running 0.7.0 desktop,
+  cropped to the cards, and optimised from 1.4 MB to 297 KB with =gifsicle
+  -O3 --lossy=40=; the coalesced frames were inspected to confirm the animation
+  survives the optimisation.
+- =org-html-export-to-html= renders the whole README (27 pages) and resolves
+  every one of its 16 internal links; the rendered top, the options tables and
+  the kind tables were read back as a sanity check.
+- =scripts/release.sh verify= passes: =cargo fmt --all --check=, =cargo clippy
+  --all-targets -- -D warnings=, =cargo test=, the install smoke test (now
+  carrying the GIF), and the Nix and Guix builds.
+
 * v0.7.0 (2026-12-01)
 
 ** Cards you can press: a focus timer, a command pad and a storage reading

@@ -1,3 +1,19 @@
+gagn (0.7.1-1) unstable; urgency=medium
+
+  * New upstream release: the README is the front door now.
+  * README.org is reorganised around the first five seconds: banner, badges, a
+    real animated demo, the what/who/why/cost table, the reasons to try it and
+    a map of the manual before it starts.
+  * New sections: six complete recipes, an FAQ (GNOME/KDE, Scheme, blur, daemon,
+    updates), an install chooser table, and an "If nothing appears" fallback in
+    the quick start.
+  * docs/demo.gif is a real capture of seven cards (pomodoro, actions, storage,
+    photos, reminders, clock, calendar); the installer and the Nix and Guix
+    packages carry it with the other artwork.
+  * No runtime code changed.
+
+ -- Josep Bigorra <jjbigorra@gmail.com>  Tue, 01 Dec 2026 11:45:00 +0100
+
 gagn (0.7.0-1) unstable; urgency=medium
 
   * New upstream release: cards you can press.
