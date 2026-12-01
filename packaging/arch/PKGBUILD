@@ -4,7 +4,7 @@
 
 # Maintainer: Josep Bigorra <jjbigorra@gmail.com>
 pkgname=gagn
-pkgver=0.6.1
+pkgver=0.7.0
 pkgrel=1
 pkgdesc="Floating desktop widget cards in Rust, GTK4 and GNU Guile Scheme"
 arch=('x86_64' 'aarch64')

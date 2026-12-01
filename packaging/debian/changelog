@@ -1,3 +1,23 @@
+gagn (0.7.0-1) unstable; urgency=medium
+
+  * New upstream release: cards you can press.
+  * Pomodoro: a focus timer with Start/Pause, Skip and Reset, work/short-break/
+    long-break phases, an auto-start option and a progress line; the state
+    machine is in widgets::Pomodoro and is tested without a display.
+  * Actions: a grid of buttons, one per "Label=command" entry, that spawn the
+    command; the command is the button's tooltip.
+  * Storage: a name, percentage, level bar and free-space line per configured
+    mount, read with statvfs, with a red bar past 90%.
+  * Photos gain previous, play/pause and next buttons; Reminders gain a Clear
+    done button that removes the ticked rows and saves the list.
+  * A dragged card snaps flush to a monitor edge or corner within 16 px, and a
+    double-click on the grip resets the card's position.
+  * The catalogue is nineteen kinds; --list-widgets, --describe-widget and
+    --check know the new options and warn about an actions card with no
+    buttons and a pomodoro that does not tick every second.
+
+ -- Josep Bigorra <jjbigorra@gmail.com>  Tue, 01 Dec 2026 11:30:00 +0100
+
 gagn (0.6.1-1) unstable; urgency=medium
 
   * New upstream release: rounded corners that stay round.

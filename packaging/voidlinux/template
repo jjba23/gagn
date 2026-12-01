@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# gagn draws the desktop widget cards itself: sixteen card kinds, the placement
+# gagn draws the desktop widget cards itself: nineteen card kinds, the placement
 # rules, the theme and the Scheme settings language are all in the crate, so the
 # package needs the GTK stack, Guile and the Wayland client libraries and
 # nothing else.  There is no daemon behind it and no session manager to talk to,
@@ -13,7 +13,7 @@
 # checksum of the archive that would contain it, so it stays empty until the
 # release that ships this directory is tagged.
 pkgname=gagn
-version=0.6.1
+version=0.7.0
 revision=1
 build_style=cargo
 hostmakedepends="pkg-config"

@@ -7,6 +7,76 @@ All notable changes to gagn, the project formerly known as bibelot. Changes are 
 
 This project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+* v0.7.0 (2026-12-01)
+
+** Cards you can press: a focus timer, a command pad and a storage reading
+
+*** Added
+
+- *Pomodoro, a focus timer that is really a timer.*  =Start= and =Pause=,
+  =Skip= to the next phase and =Reset= for a fresh cycle, with the time left,
+  a progress line, the round the card is in and a break drawn in its own
+  colour.  =#:focus=, =#:break=, =#:long-break= and =#:rounds= set the phase
+  lengths and the cycle, =#:auto?= decides whether the next phase starts by
+  itself and =#:start? #t= starts the timer with the card.  The state machine
+  lives in =widgets::Pomodoro= and is tested without a display; a paused timer
+  costs one comparison a second, not a repaint.
+
+- *Actions, a grid of the commands you name.*  =#:actions "Lock=swaylock
+  -f,Screenshot=grim ~/shot.png"= draws one flat button per entry, in
+  =#:columns= columns; pressing one spawns its command through the shell, and
+  the command is the button's tooltip.  An entry with no =Label== is both its
+  label and its command.  This is the card that makes gagn a small launcher
+  for the six things you do with a keyboard anyway.
+
+- *Storage, how full the mounts are.*  =#:mounts "/,/home"= with a name, a
+  percentage, a level bar and a free-space line for each mount, read with
+  =statvfs= and refreshed every minute; a mount past 90% turns its bar red, and
+  a mount that cannot be read says so instead of disappearing.  Byte counts are
+  printed in the largest binary unit that stays readable (=262.8 GiB free of
+  925.5 GiB=).
+
+- *Photos you can step without knowing about the wheel.*  The card now has
+  =‹=, =⏸= and =›= buttons under the picture: previous, play/pause and next,
+  with tooltips, next to the caption and the counter.  The slideshow only
+  advances while it is playing; a click still opens the picture and the wheel
+  still steps it.
+
+- *Reminders that tidy themselves.*  A =Clear done= button beside the progress
+  line removes every row that is ticked, saves the shorter list to the state
+  file, and disappears when there is nothing to clear.
+
+- *An edge magnet, and a grip that knows the way home.*  A dragged card snaps
+  flush to a monitor edge or corner when it comes within 16 px of it (it still
+  snaps to the 8 px grid everywhere else), and a double-click on the grip sends
+  a card back to its configured place -- the =⋮= menu's =Reset position=
+  without opening the menu.  The grip's tooltip says both.
+
+- *=--check= knows the new cards.*  An =actions= card with no buttons and a
+  pomodoro whose =#:interval= is not one second are warnings with a sentence of
+  explanation; the new options are listed by =--list-widgets= and
+  =--describe-widget= like every other kind's.
+
+*** Changed
+
+- *The catalogue is nineteen kinds.*  =pomodoro=, =actions= and =disk= are in
+  =src/catalogue.rs= with their sizes, cadences, glyphs, option tables and
+  default title, so the CLI's listing, its descriptions and the validation of a
+  settings file are the same table again.  Each has its own signature colour on
+  the header chip, and the three constructors are exported by
+  =(gagn config)=.
+
+*** Verified
+
+- =cargo fmt --all --check=, =cargo clippy --all-targets -- -D warnings= and
+  =cargo test= pass, with tests for the pomodoro's phase walk and its clamps,
+  for =parse_actions=, for =human_bytes= and the disk percentage, for the edge
+  magnet and for =Reminders::clear_done=.
+- Rendered on niri at scale 1.2: a pomodoro started with =#:start? #t= ticked
+  from 01:00 to 00:51, walked into its short break at the minute mark and drew
+  the break in green; the actions grid, the storage bars, the photo controls
+  and the reminders' Clear done button were inspected on the desktop.
+
 * v0.6.1 (2026-12-01)
 
 ** Corners that stay round, and nothing square behind the glass

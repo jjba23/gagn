@@ -16,7 +16,7 @@
 #
 
 Name:           gagn
-Version:        0.6.1
+Version:        0.7.0
 Release:        0
 Summary:        Floating desktop widget cards in Rust, GTK4 and GNU Guile Scheme
 License:        MIT
@@ -91,6 +91,15 @@ scripts/install.sh --prefix /usr --destdir %{buildroot} --no-build
 %{_datadir}/guile/site/3.0/gagn
 
 %changelog
+* Tue Dec 01 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.7.0
+- New upstream release: cards you can press
+- Pomodoro (Start/Pause, Skip, Reset; focus, short and long breaks), Actions (a
+  grid of Label=command buttons) and Storage (mount usage bars from statvfs)
+- Photos gain previous/play/next controls and Reminders a Clear done button
+- A drag snaps flush to monitor edges within 16 px; double-clicking the grip
+  sends a card back to its configured place
+- The catalogue is nineteen kinds, with --check learning the new options
+
 * Tue Dec 01 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.6.1
 - New upstream release: rounded corners that stay round
 - Photos and media artwork are clipped to their radius, and a card's content is
