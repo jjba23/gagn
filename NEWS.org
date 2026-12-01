@@ -7,6 +7,48 @@ All notable changes to gagn, the project formerly known as bibelot. Changes are 
 
 This project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+* v0.6.1 (2026-12-01)
+
+** Corners that stay round, and nothing square behind the glass
+
+*** Fixed
+
+- *A photo no longer squares off its own corner.*  `GtkPicture` hands its
+  texture to the renderer whole, so the `border-radius` a photo and the media
+  artwork carried rounded the box behind the image and not the image: a photos
+  card showed four hard square corners inside its rounded pane.  Both now sit
+  in a rounded clip (`src/roundclip.rs`), so the picture is only painted inside
+  the radius.  A card's own content is clipped by the same widget at the card's
+  `#:radius`, which means a theme with `#:card-padding 0`, a drawing area or a
+  row that reached the edge can no longer paint a square corner over the card
+  either.
+
+- *A theme can no longer repaint the window behind a card.*  The transparent
+  stage used to be a `.whelk-surface` class rule, which a theme's
+  `window.background` (class + type) can outrank: under such a theme the four
+  transparent corners came back as pale arcs around the rounding.  The stage is
+  now cleared by a scoped id selector (`window#<card>`), and it clears the
+  window's background image, CSD shadow and border too -- each of them is a
+  rectangle drawn behind the rounding.  The `.whelk-surface` class rule stays as
+  the fallback for a host that installs the structural sheet without a skin.
+
+*** Documented
+
+- *The one rectangle a card cannot remove is the compositor's.*  A compositor
+  blurs and shadows the layer-shell *surface rectangle*, so a blur rule without
+  a radius draws a hard square behind a rounded card.  The niri recipe in the
+  README now sets `geometry-corner-radius` to the skin's `#:radius`, and the
+  troubleshooting table names the symptom.  A `#:transparent?` card under a
+  blurring compositor shows that compositor's blur patch; `ignorealpha` is the
+  Hyprland knob that masks it, and the README says so.
+
+*** Verified
+
+- `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings` and
+  `cargo test` pass, and a photos card, a frosted card, a `#:transparent?` card
+  and a `#:radius 0` card were rendered on niri at scale 1.2 and inspected at
+  the corner pixels.
+
 * v0.6.0 (2026-11-30)
 
 ** A calmer card, with light that reads

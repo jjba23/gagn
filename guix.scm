@@ -21,7 +21,7 @@
 (define-public gagn
   (package
     (name "gagn")
-    (version "0.6.0")
+    (version "0.6.1")
     (source
      (local-file %source-dir
                  #:recursive? #t

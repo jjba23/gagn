@@ -16,7 +16,7 @@
 #
 
 Name:           gagn
-Version:        0.6.0
+Version:        0.6.1
 Release:        0
 Summary:        Floating desktop widget cards in Rust, GTK4 and GNU Guile Scheme
 License:        MIT
@@ -91,6 +91,14 @@ scripts/install.sh --prefix /usr --destdir %{buildroot} --no-build
 %{_datadir}/guile/site/3.0/gagn
 
 %changelog
+* Tue Dec 01 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.6.1
+- New upstream release: rounded corners that stay round
+- Photos and media artwork are clipped to their radius, and a card's content is
+  clipped to the card's radius too
+- The window behind a card is cleared by a scoped id selector, background image
+  and CSD shadow included, so no theme can paint a rectangle behind the pane
+- README: the compositor's blur and shadow rectangle, and how to round it
+
 * Mon Nov 30 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.6.0
 - New upstream release: the widget catalogue, stable ids, per-widget control
   and placement validation
