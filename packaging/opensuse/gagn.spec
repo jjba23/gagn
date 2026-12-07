@@ -16,7 +16,7 @@
 #
 
 Name:           gagn
-Version:        0.7.2
+Version:        0.7.3
 Release:        0
 Summary:        Floating desktop widget cards in Rust, GTK4 and GNU Guile Scheme
 License:        MIT
@@ -91,6 +91,8 @@ scripts/install.sh --prefix /usr --destdir %{buildroot} --no-build
 %{_datadir}/guile/site/3.0/gagn
 
 %changelog
+* Mon Dec 07 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.7.3
+- Pin Guix master.
 * Wed Dec 02 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.7.2
 - Builds against Guix master at ecbebf72; nothing else changed.
 * Tue Dec 01 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.7.1

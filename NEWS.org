@@ -7,6 +7,12 @@ All notable changes to gagn, the project formerly known as bibelot. Changes are 
 
 This project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+* v0.7.3 (2026-12-07)
+
+** Changed
+
+- Pin Guix master.
+
 * v0.7.2 (2026-12-02)
 
 ** Changed
