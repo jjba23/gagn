@@ -16,7 +16,7 @@
 #
 
 Name:           gagn
-Version:        0.7.3
+Version:        0.8.0
 Release:        0
 Summary:        Floating desktop widget cards in Rust, GTK4 and GNU Guile Scheme
 License:        MIT

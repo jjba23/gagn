@@ -25,8 +25,8 @@
 use std::collections::BTreeMap;
 
 use crate::widgets::{
-    DEFAULT_CITIES, DEFAULT_REMINDERS, DEFAULT_SYMBOLS, DEFAULT_X, DEFAULT_Y, SchemeValue,
-    WidgetConfig, WidgetKind,
+    DEFAULT_BASE_CURRENCY, DEFAULT_CITIES, DEFAULT_CURRENCIES, DEFAULT_REMINDERS, DEFAULT_SYMBOLS,
+    DEFAULT_X, DEFAULT_Y, SchemeValue, WidgetConfig, WidgetKind,
 };
 
 /// What an option's value is.
@@ -99,6 +99,8 @@ pub struct KindInfo {
     pub aliases: &'static [&'static str],
     pub title: &'static str,
     pub glyph: &'static str,
+    /// The gallery a kind is filed under: what `gagn --gallery` groups by.
+    pub category: &'static str,
     pub size: (i32, i32),
     /// Seconds between refreshes; zero means the card is painted once.
     pub interval: u32,
@@ -134,7 +136,7 @@ fn placement_text() -> String {
 }
 
 /// What every card reads, whatever its kind.
-pub const COMMON_OPTIONS: [OptionSpec; 21] = [
+pub const COMMON_OPTIONS: [OptionSpec; 23] = [
     OptionSpec {
         key: "id",
         value: OptionKind::Text,
@@ -285,13 +287,27 @@ pub const COMMON_OPTIONS: [OptionSpec; 21] = [
         bounds: Some((0.0, 1.0)),
         doc: "the glow at this card's corner, 0 to 1",
     },
+    OptionSpec {
+        key: "locked?",
+        value: OptionKind::Switch,
+        default: Some("false"),
+        bounds: None,
+        doc: "keep this card where it is: its grip no longer drags it",
+    },
+    OptionSpec {
+        key: "layer",
+        value: OptionKind::Choice(&["background", "bottom", "top", "overlay"]),
+        default: Some("bottom"),
+        bounds: None,
+        doc: "the layer-shell layer; top or overlay puts the card over windows",
+    },
 ];
 
 // ---------------------------------------------------------------------------
 // The kinds
 // ---------------------------------------------------------------------------
 
-const CLOCK_OPTIONS: [OptionSpec; 5] = [
+const CLOCK_OPTIONS: [OptionSpec; 6] = [
     OptionSpec {
         key: "style",
         value: OptionKind::Choice(&["analog", "digital"]),
@@ -326,6 +342,13 @@ const CLOCK_OPTIONS: [OptionSpec; 5] = [
         default: None,
         bounds: None,
         doc: "an IANA zone such as Europe/Berlin; the machine's own when unset",
+    },
+    OptionSpec {
+        key: "show-date?",
+        value: OptionKind::Switch,
+        default: Some("true"),
+        bounds: None,
+        doc: "draw the date under the time",
     },
 ];
 
@@ -441,13 +464,22 @@ const WORLD_CLOCK_OPTIONS: [OptionSpec; 2] = [
     },
 ];
 
-const STOCKS_OPTIONS: [OptionSpec; 1] = [OptionSpec {
-    key: "symbols",
-    value: OptionKind::Text,
-    default: Some(DEFAULT_SYMBOLS),
-    bounds: None,
-    doc: "comma separated tickers",
-}];
+const STOCKS_OPTIONS: [OptionSpec; 2] = [
+    OptionSpec {
+        key: "symbols",
+        value: OptionKind::Text,
+        default: Some(DEFAULT_SYMBOLS),
+        bounds: None,
+        doc: "comma separated tickers",
+    },
+    OptionSpec {
+        key: "show-spark?",
+        value: OptionKind::Switch,
+        default: Some("true"),
+        bounds: None,
+        doc: "draw the day's sparkline beside each quote",
+    },
+];
 
 const PLAYER_OPTIONS: [OptionSpec; 1] = [OptionSpec {
     key: "player",
@@ -488,7 +520,7 @@ const VISUALIZER_OPTIONS: [OptionSpec; 4] = [
     },
 ];
 
-const PHOTOS_OPTIONS: [OptionSpec; 3] = [
+const PHOTOS_OPTIONS: [OptionSpec; 4] = [
     OptionSpec {
         key: "path",
         value: OptionKind::Text,
@@ -509,6 +541,13 @@ const PHOTOS_OPTIONS: [OptionSpec; 3] = [
         default: Some("60"),
         bounds: Some((1.0, 200.0)),
         doc: "the most pictures the slideshow gathers",
+    },
+    OptionSpec {
+        key: "fit",
+        value: OptionKind::Choice(&["cover", "contain"]),
+        default: Some("cover"),
+        bounds: None,
+        doc: "fill the frame, or letterbox the whole picture inside it",
     },
 ];
 
@@ -632,7 +671,7 @@ const ACTIONS_OPTIONS: [OptionSpec; 2] = [
     },
 ];
 
-const DISK_OPTIONS: [OptionSpec; 2] = [
+const DISK_OPTIONS: [OptionSpec; 3] = [
     OptionSpec {
         key: "mounts",
         value: OptionKind::Text,
@@ -647,16 +686,120 @@ const DISK_OPTIONS: [OptionSpec; 2] = [
         bounds: Some((1.0, 6.0)),
         doc: "how many mounts the card draws",
     },
+    OptionSpec {
+        key: "critical",
+        value: OptionKind::Whole,
+        default: Some("90"),
+        bounds: Some((50.0, 100.0)),
+        doc: "the percentage that colours a mount as critical",
+    },
+];
+
+const SYSTEM_OPTIONS: [OptionSpec; 2] = [
+    OptionSpec {
+        key: "show-load?",
+        value: OptionKind::Switch,
+        default: Some("true"),
+        bounds: None,
+        doc: "draw the one-minute load average under the bars",
+    },
+    OptionSpec {
+        key: "show-uptime?",
+        value: OptionKind::Switch,
+        default: Some("true"),
+        bounds: None,
+        doc: "draw how long the machine has been up",
+    },
+];
+
+const CURRENCY_OPTIONS: [OptionSpec; 3] = [
+    OptionSpec {
+        key: "base",
+        value: OptionKind::Text,
+        default: Some(DEFAULT_BASE_CURRENCY),
+        bounds: None,
+        doc: "the currency the amount is in, as a three-letter code",
+    },
+    OptionSpec {
+        key: "symbols",
+        value: OptionKind::Text,
+        default: Some(DEFAULT_CURRENCIES),
+        bounds: None,
+        doc: "the currencies to convert to, comma separated",
+    },
+    OptionSpec {
+        key: "amount",
+        value: OptionKind::Number,
+        default: Some("1"),
+        bounds: Some((0.0001, 1_000_000_000.0)),
+        doc: "how much of the base currency to convert",
+    },
+];
+
+const CPU_METER_OPTIONS: [OptionSpec; 3] = [
+    OptionSpec {
+        key: "style",
+        value: OptionKind::Choice(&["gauges", "bars"]),
+        default: Some("gauges"),
+        bounds: None,
+        doc: "two dials, or the same readings as flat bars",
+    },
+    OptionSpec {
+        key: "show-memory?",
+        value: OptionKind::Switch,
+        default: Some("true"),
+        bounds: None,
+        doc: "draw the memory dial beside the CPU dial",
+    },
+    OptionSpec {
+        key: "show-swap?",
+        value: OptionKind::Switch,
+        default: Some("false"),
+        bounds: None,
+        doc: "add the swap reading when the machine has swap",
+    },
+];
+
+const PUZZLE_OPTIONS: [OptionSpec; 4] = [
+    OptionSpec {
+        key: "path",
+        value: OptionKind::Text,
+        default: None,
+        bounds: None,
+        doc: "a picture, or a folder the first picture is taken from",
+    },
+    OptionSpec {
+        key: "grid",
+        value: OptionKind::Whole,
+        default: Some("3"),
+        bounds: Some((3.0, 6.0)),
+        doc: "tiles per row and column",
+    },
+    OptionSpec {
+        key: "shuffle?",
+        value: OptionKind::Switch,
+        default: Some("true"),
+        bounds: None,
+        doc: "start scrambled rather than solved",
+    },
+    OptionSpec {
+        key: "numbers?",
+        value: OptionKind::Switch,
+        default: Some("true"),
+        bounds: None,
+        doc: "number the tiles when there is no picture to read",
+    },
 ];
 
 /// Every kind this build draws, in the order the README lists them.
-pub const KINDS: [KindInfo; 19] = [
+pub const KINDS: [KindInfo; 22] = [
     KindInfo {
         kind: WidgetKind::Clock,
         name: "clock",
         aliases: &[],
         title: "Clock",
         glyph: "◷",
+        category: "Time",
         size: (220, 240),
         interval: 1,
         description: "A dial or a digital face with the time and today's date.",
@@ -668,6 +811,7 @@ pub const KINDS: [KindInfo; 19] = [
         aliases: &[],
         title: "Calendar",
         glyph: "▦",
+        category: "Time",
         size: (340, 330),
         interval: 60,
         description: "The current month, Monday first, with optional ISO week numbers.",
@@ -676,9 +820,10 @@ pub const KINDS: [KindInfo; 19] = [
     KindInfo {
         kind: WidgetKind::Weather,
         name: "weather",
-        aliases: &[],
+        aliases: &["forecast"],
         title: "Weather",
         glyph: "☁",
+        category: "Information",
         size: (340, 220),
         interval: 1800,
         description: "Current conditions and a short forecast from Open-Meteo.",
@@ -690,6 +835,7 @@ pub const KINDS: [KindInfo; 19] = [
         aliases: &[],
         title: "Batteries",
         glyph: "▮",
+        category: "System",
         size: (240, 180),
         interval: 30,
         description: "The battery pack's charge, status and warning colour.",
@@ -701,6 +847,7 @@ pub const KINDS: [KindInfo; 19] = [
         aliases: &[],
         title: "Notes",
         glyph: "✎",
+        category: "Productivity",
         size: (340, 260),
         interval: 0,
         description: "A note from a file that follows its edits, or plain text.",
@@ -712,6 +859,7 @@ pub const KINDS: [KindInfo; 19] = [
         aliases: &[],
         title: "Reminders",
         glyph: "☑",
+        category: "Productivity",
         size: (340, 300),
         interval: 0,
         description: "A checklist whose ticks are remembered between runs.",
@@ -723,6 +871,7 @@ pub const KINDS: [KindInfo; 19] = [
         aliases: &[],
         title: "World Clock",
         glyph: "⊕",
+        category: "Time",
         size: (260, 260),
         interval: 30,
         description: "The time in several cities, with an optional day/night mark.",
@@ -734,10 +883,23 @@ pub const KINDS: [KindInfo; 19] = [
         aliases: &[],
         title: "Stocks",
         glyph: "↗",
+        category: "Information",
         size: (340, 280),
         interval: 300,
         description: "Delayed quotes and a sparkline from Yahoo Finance.",
         options: &STOCKS_OPTIONS,
+    },
+    KindInfo {
+        kind: WidgetKind::Currency,
+        name: "currency",
+        aliases: &["fx", "exchange"],
+        title: "Currency",
+        glyph: "⇄",
+        category: "Information",
+        size: (320, 220),
+        interval: 1800,
+        description: "Exchange rates from the European Central Bank, and a converted amount.",
+        options: &CURRENCY_OPTIONS,
     },
     KindInfo {
         kind: WidgetKind::NowPlaying,
@@ -745,6 +907,7 @@ pub const KINDS: [KindInfo; 19] = [
         aliases: &["music"],
         title: "Now Playing",
         glyph: "♫",
+        category: "Media",
         size: (340, 220),
         interval: 5,
         description: "The track a player reports over MPRIS, with a progress line.",
@@ -756,6 +919,7 @@ pub const KINDS: [KindInfo; 19] = [
         aliases: &["spectrum"],
         title: "Visualizer",
         glyph: "≋",
+        category: "Media",
         size: (360, 220),
         interval: 0,
         description: "A cava spectrum drawn as bars, optionally mirrored with peaks.",
@@ -767,6 +931,7 @@ pub const KINDS: [KindInfo; 19] = [
         aliases: &["media-controls"],
         title: "Media",
         glyph: "▶",
+        category: "Media",
         size: (360, 260),
         interval: 1,
         description: "Artwork, transport buttons and a seek bar from MPRIS.",
@@ -775,9 +940,10 @@ pub const KINDS: [KindInfo; 19] = [
     KindInfo {
         kind: WidgetKind::Photos,
         name: "photos",
-        aliases: &[],
+        aliases: &["slideshow", "slide-show"],
         title: "Photos",
         glyph: "◫",
+        category: "Media",
         size: (280, 260),
         interval: 30,
         description: "A slideshow of a folder's pictures, stepped by scrolling.",
@@ -789,6 +955,7 @@ pub const KINDS: [KindInfo; 19] = [
         aliases: &[],
         title: "Files",
         glyph: "▤",
+        category: "Productivity",
         size: (320, 260),
         interval: 60,
         description: "Recent documents from the desktop's own recent-files list.",
@@ -797,9 +964,10 @@ pub const KINDS: [KindInfo; 19] = [
     KindInfo {
         kind: WidgetKind::News,
         name: "news",
-        aliases: &[],
+        aliases: &["feed-headlines", "feeds"],
         title: "News",
         glyph: "≣",
+        category: "Information",
         size: (340, 300),
         interval: 1800,
         description: "Headlines from RSS and Atom feeds.",
@@ -808,13 +976,26 @@ pub const KINDS: [KindInfo; 19] = [
     KindInfo {
         kind: WidgetKind::System,
         name: "system",
-        aliases: &[],
+        aliases: &["resources"],
         title: "System",
         glyph: "⚙",
+        category: "System",
         size: (280, 280),
         interval: 5,
         description: "CPU, memory, load and uptime from /proc.",
-        options: &[],
+        options: &SYSTEM_OPTIONS,
+    },
+    KindInfo {
+        kind: WidgetKind::CpuMeter,
+        name: "cpu-meter",
+        aliases: &["cpu", "meter"],
+        title: "CPU Meter",
+        glyph: "◜",
+        category: "System",
+        size: (280, 240),
+        interval: 2,
+        description: "Two dials, CPU and memory, like the gadget this one answers.",
+        options: &CPU_METER_OPTIONS,
     },
     KindInfo {
         kind: WidgetKind::Custom,
@@ -822,6 +1003,7 @@ pub const KINDS: [KindInfo; 19] = [
         aliases: &[],
         title: "Widget",
         glyph: "◌",
+        category: "Productivity",
         size: (320, 220),
         interval: 300,
         description: "A command's output, refreshed on a cadence.",
@@ -833,6 +1015,7 @@ pub const KINDS: [KindInfo; 19] = [
         aliases: &["timer", "focus"],
         title: "Pomodoro",
         glyph: "◔",
+        category: "Time",
         size: (300, 240),
         interval: 1,
         description: "A focus timer whose sessions you start, pause, skip and reset.",
@@ -844,6 +1027,7 @@ pub const KINDS: [KindInfo; 19] = [
         aliases: &["launcher"],
         title: "Actions",
         glyph: "⌘",
+        category: "Productivity",
         size: (300, 220),
         interval: 0,
         description: "A grid of buttons that run the commands you name.",
@@ -852,13 +1036,26 @@ pub const KINDS: [KindInfo; 19] = [
     KindInfo {
         kind: WidgetKind::Disk,
         name: "disk",
-        aliases: &["storage"],
+        aliases: &["storage", "recycle-bin"],
         title: "Storage",
         glyph: "▩",
+        category: "System",
         size: (300, 220),
         interval: 60,
         description: "How full your mounts are, with a bar for each.",
         options: &DISK_OPTIONS,
+    },
+    KindInfo {
+        kind: WidgetKind::PicturePuzzle,
+        name: "picture-puzzle",
+        aliases: &["puzzle", "slide-puzzle"],
+        title: "Picture Puzzle",
+        glyph: "⧉",
+        category: "Play",
+        size: (300, 300),
+        interval: 0,
+        description: "A sliding puzzle over a picture, solved tile by tile.",
+        options: &PUZZLE_OPTIONS,
     },
 ];
 
@@ -891,17 +1088,20 @@ const fn position(kind: WidgetKind) -> usize {
         WidgetKind::Reminders => 5,
         WidgetKind::WorldClock => 6,
         WidgetKind::Stocks => 7,
-        WidgetKind::NowPlaying => 8,
-        WidgetKind::Visualizer => 9,
-        WidgetKind::Media => 10,
-        WidgetKind::Photos => 11,
-        WidgetKind::Files => 12,
-        WidgetKind::News => 13,
-        WidgetKind::System => 14,
-        WidgetKind::Custom => 15,
-        WidgetKind::Pomodoro => 16,
-        WidgetKind::Actions => 17,
-        WidgetKind::Disk => 18,
+        WidgetKind::Currency => 8,
+        WidgetKind::NowPlaying => 9,
+        WidgetKind::Visualizer => 10,
+        WidgetKind::Media => 11,
+        WidgetKind::Photos => 12,
+        WidgetKind::Files => 13,
+        WidgetKind::News => 14,
+        WidgetKind::System => 15,
+        WidgetKind::CpuMeter => 16,
+        WidgetKind::Custom => 17,
+        WidgetKind::Pomodoro => 18,
+        WidgetKind::Actions => 19,
+        WidgetKind::Disk => 20,
+        WidgetKind::PicturePuzzle => 21,
     }
 }
 
@@ -1498,6 +1698,43 @@ pub fn table() -> String {
     out
 }
 
+/// The ordering the gadget gallery uses, the way a desktop's own gallery files
+/// its toys: the clock first, a game last.
+pub const CATEGORIES: [&str; 6] = [
+    "Time",
+    "Information",
+    "System",
+    "Media",
+    "Productivity",
+    "Play",
+];
+
+/// What `gagn --gallery` prints: the catalogue grouped the way a gadget gallery
+/// groups its toys, so a person can browse by what they want rather than by
+/// what a kind is called.
+pub fn gallery() -> String {
+    let mut out = String::from(
+        "The gadget gallery — every kind this build draws, filed by what it is for.\n\
+         Pick one and run `gagn --describe-widget KIND` for its options.\n",
+    );
+
+    for category in CATEGORIES {
+        out.push_str(&format!("\n{category}\n"));
+
+        for info in KINDS.iter().filter(|info| info.category == category) {
+            out.push_str(&format!(
+                "  {:<14} {:<14} {:>9}  {}\n",
+                info.name,
+                info.title,
+                format!("{}x{}", info.size.0, info.size.1),
+                info.description
+            ));
+        }
+    }
+
+    out
+}
+
 /// What `gagn --describe-widget KIND` prints.
 pub fn describe(name: &str) -> Result<String, String> {
     let Some(info) = kind(name) else {
@@ -1630,6 +1867,7 @@ mod tests {
             WidgetKind::Reminders,
             WidgetKind::WorldClock,
             WidgetKind::Stocks,
+            WidgetKind::Currency,
             WidgetKind::NowPlaying,
             WidgetKind::Visualizer,
             WidgetKind::Media,
@@ -1637,16 +1875,18 @@ mod tests {
             WidgetKind::Files,
             WidgetKind::News,
             WidgetKind::System,
+            WidgetKind::CpuMeter,
             WidgetKind::Custom,
             WidgetKind::Pomodoro,
             WidgetKind::Actions,
             WidgetKind::Disk,
+            WidgetKind::PicturePuzzle,
         ] {
             assert_eq!(info(candidate).kind, candidate);
             assert_eq!(WidgetKind::from_name(name_of(candidate)), Some(candidate));
         }
 
-        assert_eq!(KINDS.len(), 19);
+        assert_eq!(KINDS.len(), 22);
     }
 
     fn name_of(kind: WidgetKind) -> &'static str {
@@ -1680,7 +1920,48 @@ mod tests {
         assert_eq!(WidgetKind::from_name("timer"), Some(WidgetKind::Pomodoro));
         assert_eq!(WidgetKind::from_name("launcher"), Some(WidgetKind::Actions));
         assert_eq!(WidgetKind::from_name("storage"), Some(WidgetKind::Disk));
+        assert_eq!(WidgetKind::from_name("cpu"), Some(WidgetKind::CpuMeter));
+        assert_eq!(WidgetKind::from_name("fx"), Some(WidgetKind::Currency));
+        assert_eq!(
+            WidgetKind::from_name("puzzle"),
+            Some(WidgetKind::PicturePuzzle)
+        );
+        assert_eq!(
+            WidgetKind::from_name("feed-headlines"),
+            Some(WidgetKind::News)
+        );
+        assert_eq!(
+            WidgetKind::from_name("slide-show"),
+            Some(WidgetKind::Photos)
+        );
         assert_eq!(WidgetKind::from_name("weatherradar"), None);
+    }
+
+    #[test]
+    fn the_gallery_files_every_kind_under_one_of_its_categories() {
+        let gallery = gallery();
+
+        for info in &KINDS {
+            assert!(
+                CATEGORIES.contains(&info.category),
+                "{} is filed under '{}'",
+                info.name,
+                info.category
+            );
+            assert!(
+                gallery.contains(info.name),
+                "{} is in the gallery",
+                info.name
+            );
+        }
+
+        // Every heading is present, in the gallery's own order, exactly once.
+        let positions: Vec<usize> = CATEGORIES
+            .iter()
+            .map(|category| gallery.find(&format!("\n{category}\n")).expect("a heading"))
+            .collect();
+
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
     #[test]

@@ -7,6 +7,75 @@ All notable changes to gagn, the project formerly known as bibelot. Changes are 
 
 This project adheres to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+* v0.8.0 (2026-12-12) — the gadget-parity release
+
+Windows 7's desktop gadgets named a small, useful set of toys.  This release
+reaches that set, then keeps going: every gadget Windows shipped has an answer
+here, and the ones it did not ship — a focus timer, a command pad, a storage
+card, a visualizer — are still here.
+
+** Added
+
+- *Currency.*  A =currency= card converts an amount at the European Central
+  Bank's reference rates (Frankfurter, no key), with =#:base=, =#:symbols= and
+  =#:amount=, the bank's quote date under the rows, and the same stale-reading
+  and no-curl reporting the Weather and Stocks cards have.  Aliases: =fx=,
+  =exchange=.
+
+- *CPU Meter.*  A =cpu-meter= card draws the two dials Windows had — CPU and
+  memory — or the same readings as bars with =#:style "bars"=, and can add the
+  swap reading with =#:show-swap? #t=.  Aliases: =cpu=, =meter=.
+
+- *Picture Puzzle.*  A =picture-puzzle= card is a real sliding puzzle over any
+  picture (=#:path=), or over numbered tiles when it has no picture.  The grid
+  goes from 3 to 6, =#:shuffle?= and =#:numbers?= are switches, clicks slide a
+  tile beside the gap, and the card counts moves and celebrates a solve.
+  Aliases: =puzzle=, =slide-puzzle=.
+
+- *A gadget gallery.*  =gagn --gallery= files the whole catalogue under Time,
+  Information, System, Media, Productivity and Play, the way a desktop's
+  gadget gallery does, instead of making a person read one flat table.
+
+- *Windows names for the cards that answer them.*  =feed-headlines= is =news=,
+  =slide-show= and =slideshow= are =photos=, =recycle-bin= is =disk=,
+  =forecast= is =weather=, plus the aliases above.  A settings file written
+  from Windows muscle memory keeps working.
+
+- *More choices on cards that already existed.*  A clock can drop its date
+  (=#:show-date? #f=); photos can letterbox rather than crop (=#:fit
+  "contain"=); stocks can drop the sparkline (=#:show-spark? #f=); system can
+  hide its load or uptime line; and a storage card's critical colour is now a
+  number (=#:critical=) rather than a value baked into the card.
+
+** Changed
+
+- *A card can be locked and layered.*  =#:locked? #t= keeps a card where it is
+  — the grip says why it will not move — and =#:layer= chooses =background=,
+  =bottom= (the old behaviour), =top= or =overlay=, which is the "always on
+  top" a gadget user expects.
+
+- *The catalogue describes what a card is for.*  Every kind now has a gallery
+  category, and =--list-widgets=, =--gallery=, =--describe-widget= and
+  =--check= still all read the one table.
+
+- *The release manifests agree again.*  =Cargo.toml=, =default.nix=,
+  =guix.scm= and the four distribution recipes were left on different
+  versions after 0.7.3; 0.8.0 moves all of them together.
+
+** Verified
+
+- =cargo fmt --all --check=, =cargo clippy --all-targets -- -D warnings= and
+  =cargo test= pass.  The new model tests cover the currency parser and URL,
+  the exchange-rate ceiling and the empty-answer path, the puzzle's
+  permutation, legal-move-only shuffle and click-to-cell geometry, and the
+  locked/layer accessors.
+- The catalogue tests assert that every kind has one entry, a category and a
+  gallery heading, that every new kind's options are documented, and that a
+  bad grid or a wrong choice is a warning rather than a refusal.
+- =cargo run -- --gallery= and =cargo run -- --list-widgets= were run against
+  the tree; both print every kind, including the three new ones, with no
+  display and no settings file.
+
 * v0.7.3 (2026-12-07)
 
 ** Changed

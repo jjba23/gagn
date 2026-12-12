@@ -324,6 +324,43 @@ const CARD_CSS: &str = "
     .whelk-widget-disk-level.critical block.filled {
         background-color: #ff5f56;
     }
+    .whelk-widget-currency-base {
+        font-size: 13px;
+        font-weight: 700;
+        opacity: 0.82;
+        margin-bottom: 2px;
+    }
+    .whelk-widget-currency-row {
+        padding: 2px 0;
+    }
+    .whelk-widget-currency-code {
+        font-weight: 700;
+        font-size: 13px;
+        letter-spacing: 0.6px;
+    }
+    .whelk-widget-currency-rate {
+        font-feature-settings: \"tnum\";
+        opacity: 0.78;
+    }
+    .whelk-widget-currency-value {
+        font-feature-settings: \"tnum\";
+        font-weight: 700;
+    }
+    .whelk-widget-cpu-gauges {
+        margin-top: 2px;
+    }
+    .whelk-widget-cpu-gauge {
+        min-width: 84px;
+        min-height: 84px;
+    }
+    .whelk-widget-puzzle {
+        margin: 2px 0 4px;
+    }
+    .whelk-widget-puzzle-status {
+        font-size: 12px;
+        opacity: 0.7;
+        font-feature-settings: \"tnum\";
+    }
     .whelk-widget-city {
         font-size: 14px;
     }
@@ -540,6 +577,9 @@ const CARD_CSS: &str = "
     .whelk-widget-card.whelk-widget-pomodoro .whelk-widget-glyph { background-color: alpha(#ff8a80, 0.18); }
     .whelk-widget-card.whelk-widget-actions .whelk-widget-glyph { background-color: alpha(#b39ddb, 0.18); }
     .whelk-widget-card.whelk-widget-disk .whelk-widget-glyph { background-color: alpha(#80cbc4, 0.18); }
+    .whelk-widget-card.whelk-widget-currency .whelk-widget-glyph { background-color: alpha(#ffe082, 0.18); }
+    .whelk-widget-card.whelk-widget-cpu-meter .whelk-widget-glyph { background-color: alpha(#8fe3d3, 0.18); }
+    .whelk-widget-card.whelk-widget-picture-puzzle .whelk-widget-glyph { background-color: alpha(#f5a3c7, 0.18); }
 ";
 
 // ---------------------------------------------------------------------------
@@ -1092,14 +1132,21 @@ impl Card {
         window.set_child(Some(&stage));
 
         if let Some(grip) = grip(&card) {
-            attach_drag(
-                &grip,
-                &window,
-                config,
-                &id,
-                state_path,
-                Rc::clone(&position),
-            );
+            if config.locked() {
+                // A locked card keeps its place.  The grip still says why it
+                // does not move, rather than looking broken.
+                grip.set_cursor_from_name(Some("not-allowed"));
+                grip.set_tooltip_text(Some("This card is locked; #:locked? #f moves it"));
+            } else {
+                attach_drag(
+                    &grip,
+                    &window,
+                    config,
+                    &id,
+                    state_path,
+                    Rc::clone(&position),
+                );
+            }
         }
 
         append_actions_button(&card, config);
@@ -1119,7 +1166,7 @@ impl Card {
 
         if layer_shell_available() {
             window.init_layer_shell();
-            window.set_layer(Layer::Bottom);
+            window.set_layer(card_layer(config.layer()));
             window.set_namespace(Some("whelk-widget"));
             window.set_anchor(Edge::Top, true);
             window.set_anchor(Edge::Left, true);
@@ -2047,6 +2094,7 @@ fn build_content(
         // age, so they answer with every source they own.
         WidgetKind::Weather => return build_weather(card, config),
         WidgetKind::Stocks => return build_stocks(card, config, style),
+        WidgetKind::Currency => return build_currency(card, config, style),
         WidgetKind::Clock => build_clock(card, config, style),
         WidgetKind::Calendar => build_calendar(card, config),
         WidgetKind::Battery => build_battery(card, config),
@@ -2067,7 +2115,8 @@ fn build_content(
         WidgetKind::Photos => build_photos(card, config),
         WidgetKind::Files => build_files(card, config),
         WidgetKind::News => return build_news(card, config),
-        WidgetKind::System => build_system(card),
+        WidgetKind::System => build_system(card, config),
+        WidgetKind::CpuMeter => build_cpu_meter(card, config, style),
         WidgetKind::Custom => build_custom(card, config),
         WidgetKind::Pomodoro => build_pomodoro(card, config),
         WidgetKind::Actions => {
@@ -2076,6 +2125,11 @@ fn build_content(
             None
         }
         WidgetKind::Disk => build_disk(card, config),
+        WidgetKind::PicturePuzzle => {
+            build_picture_puzzle(card, config);
+
+            None
+        }
     };
 
     timer.into_iter().collect()
@@ -2192,9 +2246,13 @@ fn build_clock(
     }
 
     let date = label("", "whelk-widget-subtle", 0.5);
+    let show_date = config.spec.boolean("show-date?").unwrap_or(true);
 
     card.append(&time);
-    card.append(&date);
+
+    if show_date {
+        card.append(&date);
+    }
 
     let weak_time = time.downgrade();
     let weak_date = date.downgrade();
@@ -3680,7 +3738,12 @@ fn build_photos(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sou
     let play = gtk::Button::with_label("⏸");
     let next = gtk::Button::with_label("›");
 
-    picture.set_content_fit(gtk::ContentFit::Cover);
+    let fit = match config.spec.text("fit").as_deref() {
+        Some("contain") => gtk::ContentFit::Contain,
+        _ => gtk::ContentFit::Cover,
+    };
+
+    picture.set_content_fit(fit);
     picture.set_can_shrink(true);
     picture.set_hexpand(true);
     picture.set_vexpand(true);
@@ -3847,6 +3910,259 @@ fn build_photos(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sou
     });
 
     Some(repeat(interval, update))
+}
+
+/// A picture puzzle: the picture, cut into tiles, with one gap.  A click on a
+/// tile beside the gap slides it; the board is solvable by construction.
+fn build_picture_puzzle(card: &gtk::Box, config: &WidgetConfig) {
+    let grid = config
+        .spec
+        .integer("grid")
+        .unwrap_or(widgets::DEFAULT_PUZZLE_GRID as i64)
+        .clamp(
+            widgets::PUZZLE_MIN_GRID as i64,
+            widgets::PUZZLE_MAX_GRID as i64,
+        ) as usize;
+    let shuffle = config.spec.boolean("shuffle?").unwrap_or(true);
+    let numbers = config.spec.boolean("numbers?").unwrap_or(true);
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos() as u64)
+        .unwrap_or(1)
+        ^ (grid as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    let puzzle = Rc::new(RefCell::new(if shuffle {
+        widgets::Puzzle::shuffled(grid, seed)
+    } else {
+        widgets::Puzzle::solved(grid)
+    }));
+    let picture = config
+        .spec
+        .text("path")
+        .as_deref()
+        .and_then(widgets::puzzle_image);
+    let surface = picture.as_deref().and_then(puzzle_surface);
+    let area = gtk::DrawingArea::new();
+    let status = label("", "whelk-widget-puzzle-status", 0.5);
+
+    area.add_css_class("whelk-widget-puzzle");
+    area.set_content_width(200);
+    area.set_content_height(200);
+    area.set_hexpand(true);
+    area.set_vexpand(true);
+    area.set_size_request(-1, 180);
+    card.append(&area);
+    card.append(&status);
+
+    let drawn = Rc::clone(&puzzle);
+    let drawn_surface = surface.clone();
+
+    area.set_draw_func(move |_, cairo, width, height| {
+        draw_puzzle(
+            cairo,
+            width,
+            height,
+            &drawn.borrow(),
+            drawn_surface.as_deref(),
+            numbers,
+        );
+    });
+
+    let moving = Rc::clone(&puzzle);
+    let weak_status = status.downgrade();
+    let weak_area = area.downgrade();
+    let click = gtk::GestureClick::new();
+
+    click.set_button(gtk::gdk::BUTTON_PRIMARY);
+    click.connect_pressed(move |gesture, _, x, y| {
+        let Some(area) = weak_area.upgrade() else {
+            return;
+        };
+        let Some(cell) = widgets::puzzle_cell(
+            f64::from(area.width()),
+            f64::from(area.height()),
+            moving.borrow().size(),
+            x,
+            y,
+        ) else {
+            return;
+        };
+
+        if moving.borrow_mut().slide(cell) {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            area.queue_draw();
+
+            if let Some(status) = weak_status.upgrade() {
+                status.set_text(&moving.borrow().status_text());
+            }
+        }
+    });
+    area.add_controller(click);
+
+    status.set_text(&puzzle.borrow().status_text());
+}
+
+/// Load a picture as a cairo surface so the puzzle can draw one tile at a
+/// time.  A picture GTK cannot read is no picture: the board falls back to
+/// numbered tiles rather than an empty frame.
+fn puzzle_surface(path: &Path) -> Option<Rc<gtk::cairo::ImageSurface>> {
+    let texture = gtk::gdk::Texture::from_filename(path).ok()?;
+    let width = texture.width();
+    let height = texture.height();
+
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+
+    let stride = width * 4;
+    let mut data = vec![0_u8; (height * stride) as usize];
+
+    texture.download(&mut data, stride as usize);
+
+    gtk::cairo::ImageSurface::create_for_data(
+        data,
+        gtk::cairo::Format::ARgb32,
+        width,
+        height,
+        stride,
+    )
+    .ok()
+    .map(Rc::new)
+}
+
+/// Draw the board: the picture's slices when there is one, coloured numbered
+/// tiles otherwise, and the gap.
+fn draw_puzzle(
+    cairo: &gtk::cairo::Context,
+    width: i32,
+    height: i32,
+    puzzle: &widgets::Puzzle,
+    surface: Option<&gtk::cairo::ImageSurface>,
+    numbers: bool,
+) {
+    let grid = puzzle.size();
+    let bounds = widgets::puzzle_bounds(f64::from(width), f64::from(height), grid);
+
+    if bounds.side <= 0.0 || bounds.tile <= 0.0 {
+        return;
+    }
+
+    // The card behind the board, so a transparent skin still reads as a board.
+    cairo.set_source_rgba(0.04, 0.05, 0.07, 0.55);
+    cairo.rectangle(bounds.x, bounds.y, bounds.side, bounds.side);
+    let _ = cairo.fill();
+
+    let draw_tile = |cell: usize, tile: usize| {
+        let dest_x = bounds.x + (cell % grid) as f64 * bounds.tile;
+        let dest_y = bounds.y + (cell / grid) as f64 * bounds.tile;
+
+        if tile == 0 {
+            cairo.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+            cairo.rectangle(dest_x, dest_y, bounds.tile, bounds.tile);
+            let _ = cairo.fill();
+
+            return;
+        }
+
+        let mut painted = false;
+
+        if let Some(surface) = surface {
+            let image_width = f64::from(surface.width());
+            let image_height = f64::from(surface.height());
+
+            if image_width > 0.0 && image_height > 0.0 {
+                // `cover`: the picture fills the square, cropped evenly at the
+                // edges, so a tile is never a stretched photograph.
+                let scale = (bounds.side / image_width).max(bounds.side / image_height);
+                let offset_x = bounds.x - (image_width * scale - bounds.side) / 2.0;
+                let offset_y = bounds.y - (image_height * scale - bounds.side) / 2.0;
+                let source_col = (tile - 1) % grid;
+                let source_row = (tile - 1) / grid;
+                let source_x = bounds.x + source_col as f64 * bounds.tile;
+                let source_y = bounds.y + source_row as f64 * bounds.tile;
+
+                let _ = cairo.save();
+                cairo.rectangle(dest_x, dest_y, bounds.tile, bounds.tile);
+                cairo.clip();
+                cairo.translate(dest_x - source_x, dest_y - source_y);
+                cairo.translate(offset_x, offset_y);
+                cairo.scale(scale, scale);
+                let _ = cairo.set_source_surface(surface, 0.0, 0.0);
+                let _ = cairo.paint();
+                let _ = cairo.restore();
+                painted = true;
+            }
+        }
+
+        if !painted {
+            let (red, green, blue) = puzzle_tile_colour(tile, grid * grid);
+            let dest_x = bounds.x + (cell % grid) as f64 * bounds.tile;
+            let dest_y = bounds.y + (cell / grid) as f64 * bounds.tile;
+
+            cairo.set_source_rgba(red, green, blue, 0.92);
+            cairo.rectangle(dest_x, dest_y, bounds.tile, bounds.tile);
+            let _ = cairo.fill();
+        }
+
+        // A hairline between the slices; without it the picture is one flat
+        // rectangle and a move is invisible.
+        cairo.set_source_rgba(0.0, 0.0, 0.0, 0.32);
+        cairo.set_line_width(1.0);
+        cairo.rectangle(dest_x, dest_y, bounds.tile, bounds.tile);
+        let _ = cairo.stroke();
+
+        if numbers {
+            draw_tile_number(cairo, dest_x, dest_y, bounds.tile, tile);
+        }
+    };
+
+    for cell in 0..grid * grid {
+        draw_tile(cell, puzzle.tile(cell));
+    }
+
+    cairo.set_source_rgba(1.0, 1.0, 1.0, 0.18);
+    cairo.set_line_width(1.0);
+    cairo.rectangle(bounds.x, bounds.y, bounds.side, bounds.side);
+    let _ = cairo.stroke();
+}
+
+/// A tile's number, small and white, in the corner of its slice.
+fn draw_tile_number(cairo: &gtk::cairo::Context, x: f64, y: f64, tile: f64, number: usize) {
+    cairo.set_source_rgba(1.0, 1.0, 1.0, 0.9);
+    cairo.select_font_face(
+        "sans",
+        gtk::cairo::FontSlant::Normal,
+        gtk::cairo::FontWeight::Bold,
+    );
+    cairo.set_font_size((tile * 0.26).max(9.0));
+    cairo.move_to(x + tile * 0.07, y + tile * 0.10 + tile * 0.26);
+    let _ = cairo.show_text(&number.to_string());
+}
+
+/// A stable colour for a numbered tile: a slow sweep of hues, so two tiles are
+/// never the same shade and a scrambled board is legible.
+fn puzzle_tile_colour(tile: usize, count: usize) -> (f64, f64, f64) {
+    let hue = (tile as f64 / count.max(1) as f64) * 0.78;
+    let (red, green, blue) = hsv_to_rgb(hue, 0.45, 0.82);
+
+    (red, green, blue)
+}
+
+fn hsv_to_rgb(hue: f64, saturation: f64, value: f64) -> (f64, f64, f64) {
+    let hue = (hue.fract() + 1.0).fract() * 6.0;
+    let sector = hue.floor();
+    let fraction = hue - sector;
+    let p = value * (1.0 - saturation);
+    let q = value * (1.0 - saturation * fraction);
+    let t = value * (1.0 - saturation * (1.0 - fraction));
+
+    match sector as u32 % 6 {
+        0 => (value, t, p),
+        1 => (q, value, p),
+        2 => (p, value, t),
+        3 => (p, q, value),
+        4 => (t, p, value),
+        _ => (value, p, q),
+    }
 }
 
 fn build_files(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::SourceId> {
@@ -4186,7 +4502,9 @@ fn feed_label(url: &str) -> String {
     host.strip_prefix("www.").unwrap_or(host).to_owned()
 }
 
-fn build_system(card: &gtk::Box) -> Option<gtk::glib::SourceId> {
+fn build_system(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::SourceId> {
+    let show_load = config.spec.boolean("show-load?").unwrap_or(true);
+    let show_uptime = config.spec.boolean("show-uptime?").unwrap_or(true);
     let cpu_value = label("—", "whelk-widget-system-value", 1.0);
     let cpu_bar = gtk::LevelBar::for_interval(0.0, 100.0);
     let memory_value = label("—", "whelk-widget-system-value", 1.0);
@@ -4225,8 +4543,14 @@ fn build_system(card: &gtk::Box) -> Option<gtk::glib::SourceId> {
     card.append(&cpu_bar);
     card.append(&memory_row);
     card.append(&memory_bar);
-    card.append(&load_row);
-    card.append(&uptime_row);
+
+    if show_load {
+        card.append(&load_row);
+    }
+
+    if show_uptime {
+        card.append(&uptime_row);
+    }
 
     let sampler = Rc::new(RefCell::new(cpubar::CpuSampler::new()));
     let weak_cpu = cpu_value.downgrade();
@@ -4237,22 +4561,12 @@ fn build_system(card: &gtk::Box) -> Option<gtk::glib::SourceId> {
     let weak_memory_bar = memory_bar.downgrade();
 
     let update: Rc<dyn Fn() -> bool> = Rc::new(move || {
-        let (
-            Some(cpu_value),
-            Some(memory_value),
-            Some(load_value),
-            Some(uptime_value),
-            Some(cpu_bar),
-            Some(memory_bar),
-        ) = (
+        let (Some(cpu_value), Some(memory_value), Some(cpu_bar), Some(memory_bar)) = (
             weak_cpu.upgrade(),
             weak_memory.upgrade(),
-            weak_load.upgrade(),
-            weak_uptime.upgrade(),
             weak_cpu_bar.upgrade(),
             weak_memory_bar.upgrade(),
-        )
-        else {
+        ) else {
             return false;
         };
 
@@ -4282,6 +4596,7 @@ fn build_system(card: &gtk::Box) -> Option<gtk::glib::SourceId> {
         if let Some(load) = std::fs::read_to_string("/proc/loadavg")
             .ok()
             .and_then(|text| widgets::parse_loadavg(&text))
+            && let Some(load_value) = weak_load.upgrade()
         {
             let text = widgets::load_text(load);
 
@@ -4293,6 +4608,7 @@ fn build_system(card: &gtk::Box) -> Option<gtk::glib::SourceId> {
         if let Some(uptime) = std::fs::read_to_string("/proc/uptime")
             .ok()
             .and_then(|text| widgets::parse_uptime(&text))
+            && let Some(uptime_value) = weak_uptime.upgrade()
         {
             let text = widgets::uptime_text(uptime);
 
@@ -4305,6 +4621,205 @@ fn build_system(card: &gtk::Box) -> Option<gtk::glib::SourceId> {
     });
 
     schedule(5, update)
+}
+
+/// A Windows-gadget CPU meter: the CPU and memory readings as two dials, or
+/// as the same numbers drawn as bars.
+fn build_cpu_meter(
+    card: &gtk::Box,
+    config: &WidgetConfig,
+    style: &Skin,
+) -> Option<gtk::glib::SourceId> {
+    let dials = config.spec.text("style").as_deref() != Some("bars");
+    let show_memory = config.spec.boolean("show-memory?").unwrap_or(true);
+    let show_swap = config.spec.boolean("show-swap?").unwrap_or(false);
+    let accent = ink(style);
+    let cpu = Rc::new(Cell::new(0.0_f64));
+    let memory = Rc::new(Cell::new(0.0_f64));
+    let swap = Rc::new(Cell::new(0.0_f64));
+    let mut meters: Vec<(&'static str, Rc<Cell<f64>>)> = vec![("CPU", Rc::clone(&cpu))];
+
+    if show_memory {
+        meters.push(("MEM", Rc::clone(&memory)));
+    }
+
+    if show_swap {
+        meters.push(("SWAP", Rc::clone(&swap)));
+    }
+
+    let mut paints: Vec<MeterPaint> = Vec::new();
+
+    if dials {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+
+        row.add_css_class("whelk-widget-cpu-gauges");
+        row.set_homogeneous(true);
+        row.set_vexpand(true);
+        row.set_halign(gtk::Align::Fill);
+
+        for (name, value) in &meters {
+            let area = gtk::DrawingArea::new();
+            let value = Rc::clone(value);
+            let name = *name;
+
+            area.add_css_class("whelk-widget-cpu-gauge");
+            area.set_content_width(96);
+            area.set_content_height(96);
+            area.set_hexpand(true);
+            area.set_vexpand(true);
+            area.set_draw_func(move |_, cairo, width, height| {
+                draw_gauge(cairo, width, height, value.get(), name, accent);
+            });
+            row.append(&area);
+            paints.push(MeterPaint::Gauge(area));
+        }
+
+        card.append(&row);
+    } else {
+        for (name, _) in &meters {
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            let name = label(name, "whelk-widget-system-name", 0.0);
+            let value_text = label("—", "whelk-widget-system-value", 1.0);
+            let bar = gtk::LevelBar::for_interval(0.0, 100.0);
+
+            line.add_css_class("whelk-widget-system-row");
+            name.set_hexpand(true);
+            bar.add_css_class("whelk-widget-battery-level");
+            bar.set_hexpand(true);
+            bar.set_value(0.0);
+            line.append(&name);
+            line.append(&value_text);
+            card.append(&line);
+            card.append(&bar);
+            paints.push(MeterPaint::Bar(bar, value_text));
+        }
+    }
+
+    let sampler = Rc::new(RefCell::new(cpubar::CpuSampler::new()));
+
+    let update: Rc<dyn Fn() -> bool> = Rc::new(move || {
+        let mut alive = false;
+
+        if let Some(usage) = sampler.borrow_mut().usage() {
+            cpu.set(usage);
+            alive = true;
+        }
+
+        if let Some(info) = memorybar::read() {
+            memory.set(f64::from(info.percentage()));
+            swap.set(swap_percentage(&info));
+            alive = true;
+        }
+
+        for (paint, (_, value)) in paints.iter().zip(meters.iter()) {
+            match paint {
+                MeterPaint::Gauge(area) => area.queue_draw(),
+                MeterPaint::Bar(bar, text) => {
+                    let percent = value.get();
+
+                    bar.set_value(percent);
+                    text.set_text(&format!("{percent:.0}%"));
+
+                    if percent >= 85.0 {
+                        bar.add_css_class("critical");
+                    } else {
+                        bar.remove_css_class("critical");
+                    }
+                }
+            }
+        }
+
+        alive
+    });
+
+    schedule(config.interval(), update)
+}
+
+/// What a CPU-meter row draws: a dial, or a bar and its number.
+enum MeterPaint {
+    Gauge(gtk::DrawingArea),
+    Bar(gtk::LevelBar, gtk::Label),
+}
+
+/// The share of swap in use, in whole percent.
+fn swap_percentage(info: &memorybar::MemoryInfo) -> f64 {
+    if info.swap_total_kb == 0 {
+        return 0.0;
+    }
+
+    let used = info.swap_used_kb() as u128;
+    let total = info.swap_total_kb as u128;
+
+    ((used * 100 + total / 2) / total).min(100) as f64
+}
+
+/// One dial: a 270-degree track, the filled part of it, the percentage in the
+/// middle and the meter's name under it.
+fn draw_gauge(
+    cairo: &gtk::cairo::Context,
+    width: i32,
+    height: i32,
+    value: f64,
+    name: &str,
+    accent: gtk::gdk::RGBA,
+) {
+    let value = value.clamp(0.0, 100.0);
+    let side = f64::from(width.min(height));
+    let cx = f64::from(width) / 2.0;
+    let cy = f64::from(height) / 2.0;
+    let radius = (side / 2.0 - 9.0).max(1.0);
+    let start = std::f64::consts::PI * 0.75;
+    let sweep = std::f64::consts::PI * 1.5;
+    let (red, green, blue) = if value >= 85.0 {
+        (0.95, 0.36, 0.36)
+    } else if value >= 60.0 {
+        (0.96, 0.72, 0.30)
+    } else {
+        (
+            f64::from(accent.red()),
+            f64::from(accent.green()),
+            f64::from(accent.blue()),
+        )
+    };
+
+    cairo.set_line_cap(gtk::cairo::LineCap::Round);
+    cairo.set_line_width(6.0);
+    cairo.set_source_rgba(1.0, 1.0, 1.0, 0.12);
+    cairo.arc(cx, cy, radius, start, start + sweep);
+    let _ = cairo.stroke();
+
+    if value > 0.0 {
+        cairo.set_source_rgba(red, green, blue, 0.9);
+        cairo.arc(cx, cy, radius, start, start + sweep * value / 100.0);
+        let _ = cairo.stroke();
+    }
+
+    cairo.set_source_rgba(0.94, 0.94, 0.96, 0.95);
+    cairo.select_font_face(
+        "sans",
+        gtk::cairo::FontSlant::Normal,
+        gtk::cairo::FontWeight::Bold,
+    );
+    cairo.set_font_size((radius * 0.44).max(10.0));
+    let text = format!("{value:.0}%");
+
+    if let Ok(extents) = cairo.text_extents(&text) {
+        cairo.move_to(cx - extents.width() / 2.0, cy + extents.height() / 2.0);
+        let _ = cairo.show_text(&text);
+    }
+
+    cairo.set_source_rgba(0.72, 0.74, 0.80, 0.9);
+    cairo.select_font_face(
+        "sans",
+        gtk::cairo::FontSlant::Normal,
+        gtk::cairo::FontWeight::Normal,
+    );
+    cairo.set_font_size((radius * 0.22).max(8.0));
+
+    if let Ok(extents) = cairo.text_extents(name) {
+        cairo.move_to(cx - extents.width() / 2.0, cy + radius * 0.58);
+        let _ = cairo.show_text(name);
+    }
 }
 
 /// Open a URI with whatever the desktop uses for it.  A failure is a log line,
@@ -4332,6 +4847,7 @@ fn build_stocks(card: &gtk::Box, config: &WidgetConfig, style: &Skin) -> Vec<gtk
     let symbols =
         widgets::stock_symbols(config.spec.text("symbols").as_deref().unwrap_or_default());
     let colour = ink(style);
+    let show_spark = config.spec.boolean("show-spark?").unwrap_or(true);
     let mut rows = Vec::new();
 
     for symbol in &symbols {
@@ -4359,7 +4875,11 @@ fn build_stocks(card: &gtk::Box, config: &WidgetConfig, style: &Skin) -> Vec<gtk
         change.set_width_chars(8);
         line.add_css_class("whelk-widget-stock-row");
         line.append(&name);
-        line.append(&spark);
+
+        if show_spark {
+            line.append(&spark);
+        }
+
         line.append(&price);
         line.append(&change);
         change.set_halign(gtk::Align::End);
@@ -4582,6 +5102,205 @@ fn draw_sparkline(
     }
 
     let _ = cairo.stroke();
+}
+
+/// A currency card: the base amount, one row per target currency, and the
+/// bank's date under them.
+fn build_currency(
+    card: &gtk::Box,
+    config: &WidgetConfig,
+    style: &Skin,
+) -> Vec<gtk::glib::SourceId> {
+    let base = widgets::currency_base(config.spec.text("base").as_deref().unwrap_or_default());
+    let symbols = widgets::currency_symbols(
+        config.spec.text("symbols").as_deref().unwrap_or_default(),
+        &base,
+    );
+    let amount = widgets::currency_amount(
+        config
+            .spec
+            .scalar("amount")
+            .and_then(|value| value.parse::<f64>().ok())
+            .unwrap_or(1.0),
+    );
+    let _ = style;
+    let heading = label(
+        &format!("{} {}", currency_amount_text(amount), base),
+        "whelk-widget-currency-base",
+        0.0,
+    );
+    let mut rows = Vec::new();
+
+    heading.set_hexpand(true);
+    card.append(&heading);
+
+    for code in &symbols {
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let name = label(code, "whelk-widget-currency-code", 0.0);
+        let rate = label("—", "whelk-widget-currency-rate", 1.0);
+        let value = label("", "whelk-widget-currency-value", 1.0);
+
+        name.set_hexpand(true);
+        rate.set_width_chars(8);
+        rate.set_halign(gtk::Align::End);
+        value.set_width_chars(9);
+        value.set_halign(gtk::Align::End);
+        line.add_css_class("whelk-widget-currency-row");
+        line.append(&name);
+        line.append(&rate);
+        line.append(&value);
+        card.append(&line);
+        rows.push((code.clone(), rate.downgrade(), value.downgrade()));
+    }
+
+    let footnote = label("", "whelk-widget-footnote", 0.0);
+    let freshness = label("", "whelk-widget-subtle", 0.0);
+
+    freshness.set_visible(false);
+    card.append(&footnote);
+    card.append(&freshness);
+
+    let interval = config.interval();
+    let health_interval = u64::from(if interval == 0 { 1800 } else { interval });
+    let busy = Rc::new(Cell::new(false));
+    let health: Rc<Cell<Option<Health>>> = Rc::new(Cell::new(None));
+    let (update_health, tick_health) = (Rc::clone(&health), Rc::clone(&health));
+    let configured_tooltip = config.tooltip();
+    let tick_tooltip = configured_tooltip.clone();
+    let own_tooltip = configured_tooltip;
+    let weak_footnote = footnote.downgrade();
+    let weak_freshness = freshness.downgrade();
+    let weak_card = card.downgrade();
+    let url = widgets::currency_url(&base, &symbols);
+    let wanted = symbols.clone();
+
+    let update: Rc<dyn Fn() -> bool> = Rc::new(move || {
+        let (Some(footnote), Some(card), Some(freshness)) = (
+            weak_footnote.upgrade(),
+            weak_card.upgrade(),
+            weak_freshness.upgrade(),
+        ) else {
+            return false;
+        };
+
+        if wanted.is_empty() {
+            footnote.set_text("Add symbols — #:symbols \"EUR,GBP,JPY\"");
+
+            return true;
+        }
+
+        let quoted = rows
+            .iter()
+            .filter_map(|(code, rate, value)| {
+                Some((code.clone(), rate.upgrade()?, value.upgrade()?))
+            })
+            .collect::<Vec<_>>();
+        let footnote_answer = footnote.clone();
+        let code_list = wanted.clone();
+        let record = Rc::clone(&update_health);
+        let tooltip = own_tooltip.clone();
+
+        fetch(url.clone(), Rc::clone(&busy), move |answer| {
+            let outcome = match &answer {
+                Ok(text) => {
+                    let quotes = widgets::parse_currency(text, &code_list);
+
+                    if quotes.is_empty() {
+                        Err(FetchError::Failed)
+                    } else {
+                        Ok((quotes, widgets::currency_date(text)))
+                    }
+                }
+                Err(error) => Err(*error),
+            };
+            let now = now_seconds();
+            let previous = record.get();
+            let had_reading = previous.and_then(|value| value.age(now)).is_some();
+
+            match &outcome {
+                Ok((quotes, date)) => {
+                    for (code, rate, value) in &quoted {
+                        if let Some(quote) = quotes.iter().find(|quote| &quote.code == code) {
+                            rate.set_text(&quote.rate_text());
+                            value.set_text(&quote.converted(amount));
+                        }
+                    }
+
+                    footnote_answer.set_text(&match date {
+                        Some(date) => format!("ECB reference rates · {date}"),
+                        None => "ECB reference rates".to_owned(),
+                    });
+                }
+                Err(_) if had_reading => {}
+                Err(error) => {
+                    let (headline, hint) = failure_lines(*error, "Rates");
+
+                    footnote_answer.set_text(&if hint.is_empty() {
+                        headline
+                    } else {
+                        format!("{headline} — {hint}")
+                    });
+                }
+            }
+
+            let next = Health::after(
+                previous,
+                outcome.as_ref().map(|_| ()).map_err(|error| *error),
+                now,
+            );
+
+            record.set(Some(next));
+            paint_health(
+                &card,
+                &freshness,
+                Some(next),
+                health_interval,
+                "Rates",
+                tooltip.as_deref(),
+            );
+        });
+
+        true
+    });
+    let tick_card = card.downgrade();
+    let tick_freshness = freshness.downgrade();
+    let ticker: Rc<dyn Fn() -> bool> = Rc::new(move || {
+        let (Some(card), Some(freshness)) = (tick_card.upgrade(), tick_freshness.upgrade()) else {
+            return false;
+        };
+
+        paint_health(
+            &card,
+            &freshness,
+            tick_health.get(),
+            health_interval,
+            "Rates",
+            tick_tooltip.as_deref(),
+        );
+
+        true
+    });
+    let mut timers = Vec::new();
+
+    if let Some(timer) = schedule(interval, update) {
+        timers.push(timer);
+    }
+
+    timers.push(repeat(FRESHNESS_TICK, ticker));
+
+    timers
+}
+
+/// An amount as a currency card writes it: cents for an ordinary amount, more
+/// decimals for a small one, and no meaningless `.00` on a large one.
+fn currency_amount_text(amount: f64) -> String {
+    if amount >= 1000.0 {
+        format!("{amount:.0}")
+    } else if amount >= 1.0 {
+        format!("{amount:.2}")
+    } else {
+        format!("{amount:.4}")
+    }
 }
 
 fn build_custom(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::SourceId> {
@@ -4846,6 +5565,7 @@ fn build_actions(card: &gtk::Box, config: &WidgetConfig) {
 fn build_disk(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::SourceId> {
     let mounts = widgets::mount_list(config.spec.text("mounts").as_deref().unwrap_or_default());
     let limit = config.spec.integer("limit").unwrap_or(2).clamp(1, 6) as usize;
+    let critical = config.spec.integer("critical").unwrap_or(90).clamp(50, 100) as u32;
     let mut rows = Vec::new();
 
     for mount in mounts.iter().take(limit) {
@@ -4891,7 +5611,7 @@ fn build_disk(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sourc
                     bar.set_value(f64::from(percent));
                     free.set_text(&usage.free_text());
 
-                    if percent >= 90 {
+                    if percent >= critical {
                         bar.add_css_class("critical");
                     } else {
                         bar.remove_css_class("critical");
@@ -4910,6 +5630,18 @@ fn build_disk(card: &gtk::Box, config: &WidgetConfig) -> Option<gtk::glib::Sourc
     });
 
     schedule(config.interval(), update)
+}
+
+/// The layer-shell layer a card asked for.  `top` and `overlay` are the
+/// "always on top" answer a desktop-gadget user expects; `bottom` keeps the
+/// old behaviour and lets a window cover the card.
+fn card_layer(layer: widgets::CardLayer) -> Layer {
+    match layer {
+        widgets::CardLayer::Background => Layer::Background,
+        widgets::CardLayer::Bottom => Layer::Bottom,
+        widgets::CardLayer::Top => Layer::Top,
+        widgets::CardLayer::Overlay => Layer::Overlay,
+    }
 }
 
 /// Whether this display speaks the layer-shell protocol, not merely whether

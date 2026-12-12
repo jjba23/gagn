@@ -22,7 +22,10 @@ magnet a drag snaps to within 16 px of a monitor edge -- and the two newer
 models: =Pomodoro=, a phase state machine whose =tick= is the only thing that
 needs a clock, and the actions/disk readings (=parse_actions= for the
 =Label=command= entries and =disk_usage=, which reads a mount with =statvfs=
-through =libc= and formats it with =format::human_bytes=).
+through =libc= and formats it with =format::human_bytes=), the currency reader
+(=currency_base=, =currency_symbols=, =currency_url= and =parse_currency= for
+the European Central Bank's reference rates) and =Puzzle=, a sliding board
+whose shuffle is a run of legal moves, so every board it makes is solvable.
 
 =src/widgetstate.rs= is the =widgets-<settings-stem>.ini= file the cards write
 and read, so a drag is remembered across restarts.  Positions are stored per
@@ -53,7 +56,15 @@ command as its tooltip.  A disk card is one row, one =GtkLevelBar= and one
 free-space line per mount, re-read on the card's cadence and marked
 =critical= at 90%.  The photos card's =‹=, =⏸= and =›= buttons and the
 reminders card's =Clear done= are wired the same way: a button changes the
-model, and the model's one paint function redraws the card.
+model, and the model's one paint function redraws the card.  A currency card
+has the same shape: one row per currency, a footnote for the bank's date and a
+second timer that only re-reads the age.  A picture-puzzle card owns a
+=widgets::Puzzle= behind an =Rc<RefCell<_>>=, draws its slices on one
+=GtkDrawingArea= and turns a click into a =Puzzle::slide=, so the widget never
+holds a second copy of the board.
+
+A CPU-meter card is the Windows 7 gadget in two modes: two cairo dials, or the
+same readings as =GtkLevelBar=s, with switches for the memory and swap dials.
 
 Each card's header also carries a =⋮= menu with three actions on the window's
 =card= action group: =refresh= tears down the content and every timer it owns
@@ -71,21 +82,23 @@ desktop does not show a card that was hidden on its own, and
 * The catalogue
 
 =src/catalogue.rs= is the one table of widget kinds.  A =KindInfo= carries the
-kind, its name and aliases, title, glyph, standard size, refresh cadence, a
-one-sentence description and the options it reads; an =OptionSpec= carries a
-key, its type (text, text or number, whole number, number, switch or a fixed
-set of choices), its default, an inclusive range when the card clamps it, and a
-sentence of documentation.  =WidgetKind='s =name=, =default_title=, =glyph=,
-=standard_size= and =interval= all read the table, so a kind is described once.
+kind, its name and aliases, title, glyph, a gallery category, standard size,
+refresh cadence, a one-sentence description and the options it reads; an
+=OptionSpec= carries a key, its type (text, text or number, whole number,
+number, switch or a fixed set of choices), its default, an inclusive range when
+the card clamps it, and a sentence of documentation.  =WidgetKind='s =name=,
+=default_title=, =glyph=, =standard_size= and =interval= all read the table, so
+a kind is described once.
 
 =COMMON_OPTIONS= is what every card reads (=id=, =title=, =tooltip=, =css=,
-=interval=, =header?=, =transparent?=, the mouse commands and the per-card skin
-keys); each kind's own slice is layered on top.  =catalogue::check= walks a
-decoded desktop against it and returns =Issue=s: an unknown kind or a repeated
-id is an error, while an unknown option, a value of the wrong type, a choice
-outside its set and a number the card would clamp are warnings.  Suggestions
-are edit-distance near misses, which is what catches =show-second?= for
-=show-seconds?=.  The same table is =gagn --list-widgets=, =gagn
+=interval=, =header?=, =transparent?=, =locked?=, =layer=, the mouse commands
+and the per-card skin keys); each kind's own slice is layered on top.
+=catalogue::check= walks a decoded desktop against it and returns =Issue=s: an
+unknown kind or a repeated id is an error, while an unknown option, a value of
+the wrong type, a choice outside its set and a number the card would clamp are
+warnings.  Suggestions are edit-distance near misses, which is what catches
+=show-second?= for =show-seconds?=.  The same table is =gagn --list-widgets=,
+=gagn --gallery= (the same kinds grouped by category), =gagn
 --describe-widget= and the formatter behind =gagn --check=, so a kind's
 documentation, its defaults and its validation have one home.
 

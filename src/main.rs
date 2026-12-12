@@ -74,6 +74,7 @@ Scheme settings, and a save of that file redraws them:
   --check           check the cards against the widget catalogue; warnings are
                     listed, and errors exit non-zero
   --list-widgets    list every widget kind, its size and its cadence, and exit
+  --gallery         list the kinds grouped by what they are for, and exit
   --describe-widget KIND
                     explain one kind and every option it reads, and exit
   --toggle          flip the cards of the running gagn and exit
@@ -128,6 +129,11 @@ fn main() -> ExitCode {
         Invocation::Control(verb) => ask_running(verb),
         Invocation::ListWidgets => {
             print!("{}", catalogue::table());
+
+            ExitCode::SUCCESS
+        }
+        Invocation::Gallery => {
+            print!("{}", catalogue::gallery());
 
             ExitCode::SUCCESS
         }
@@ -917,6 +923,9 @@ enum Invocation {
     Control(Verb),
     /// `--list-widgets`: every kind in the catalogue, with no display.
     ListWidgets,
+    /// `--gallery`: the same catalogue grouped by what each kind is for, the
+    /// way a desktop's gadget gallery files its toys.
+    Gallery,
     /// `--describe-widget KIND`: one kind and its options, with no display.
     DescribeWidget(String),
     Version,
@@ -1010,6 +1019,13 @@ fn parse_arguments(arguments: impl Iterator<Item = String>) -> Result<Invocation
 
                 return Ok(Invocation::ListWidgets);
             }
+            "--gallery" => {
+                if inline.is_some() {
+                    return Err(format!("'{name}' takes no value"));
+                }
+
+                return Ok(Invocation::Gallery);
+            }
             "--print-cards" => options.print_cards = true,
             "--check" => options.check = true,
             "--version" | "-V" | "-v" => return Ok(Invocation::Version),
@@ -1099,6 +1115,7 @@ mod tests {
     #[test]
     fn the_catalogue_questions_need_no_display_or_settings_file() {
         assert_eq!(parse(&["--list-widgets"]), Ok(Invocation::ListWidgets));
+        assert_eq!(parse(&["--gallery"]), Ok(Invocation::Gallery));
         assert_eq!(
             parse(&["--describe-widget", "clock"]),
             Ok(Invocation::DescribeWidget("clock".to_owned()))
@@ -1109,6 +1126,7 @@ mod tests {
         );
         assert!(parse(&["--describe-widget"]).is_err());
         assert!(parse(&["--list-widgets=all"]).is_err());
+        assert!(parse(&["--gallery=all"]).is_err());
     }
 
     #[test]

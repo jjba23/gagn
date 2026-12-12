@@ -150,6 +150,20 @@ pub const WEATHER_URL: &str = "https://api.open-meteo.com/v1/forecast";
 /// The quote request's fixed half.
 pub const STOCKS_URL: &str = "https://query1.finance.yahoo.com/v8/finance/spark";
 
+/// The exchange-rate request's fixed half.  Frankfurter publishes the European
+/// Central Bank's reference rates and needs no key, which is what a card that
+/// wakes up every half hour should use.
+pub const CURRENCY_URL: &str = "https://api.frankfurter.app/latest";
+
+/// The base currency a currency card converts from.
+pub const DEFAULT_BASE_CURRENCY: &str = "USD";
+
+/// The currencies a currency card converts to.
+pub const DEFAULT_CURRENCIES: &str = "EUR,GBP,JPY";
+
+/// The most exchange-rate rows a card draws.
+pub const MAX_CURRENCIES: usize = 6;
+
 /// The grid a card's size is snapped to, in pixels -- the same one a drag
 /// snaps to, so a family size and a dragged card land on the same lines.
 pub const GRID: i32 = 8;
@@ -419,6 +433,39 @@ impl WidgetSkin {
     }
 }
 
+/// The layer-shell layer a card asks for.  A card is a background ornament by
+/// default; `top` and `overlay` are the Windows-gadget "always on top" answer,
+/// and `background` is for a card that must sit under a wallpaper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CardLayer {
+    Background,
+    #[default]
+    Bottom,
+    Top,
+    Overlay,
+}
+
+impl CardLayer {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "background" => Some(Self::Background),
+            "bottom" => Some(Self::Bottom),
+            "top" => Some(Self::Top),
+            "overlay" => Some(Self::Overlay),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Background => "background",
+            Self::Bottom => "bottom",
+            Self::Top => "top",
+            Self::Overlay => "overlay",
+        }
+    }
+}
+
 /// One of the card kinds the factory table knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WidgetKind {
@@ -441,6 +488,9 @@ pub enum WidgetKind {
     Pomodoro,
     Actions,
     Disk,
+    Currency,
+    CpuMeter,
+    PicturePuzzle,
 }
 
 impl WidgetKind {
@@ -750,6 +800,21 @@ impl WidgetConfig {
 
     pub fn css(&self) -> Option<String> {
         self.spec.text("css").filter(|css| !css.is_empty())
+    }
+
+    /// Whether a card refuses to be dragged.  A locked card keeps its place
+    /// until the settings file, the control socket or its own reset moves it.
+    pub fn locked(&self) -> bool {
+        self.spec.boolean("locked?").unwrap_or(false)
+    }
+
+    /// The layer-shell layer this card asks for.
+    pub fn layer(&self) -> CardLayer {
+        self.spec
+            .text("layer")
+            .as_deref()
+            .and_then(CardLayer::from_name)
+            .unwrap_or_default()
     }
 
     /// The mouse vocabulary a bar module has, from the same option names.
@@ -1503,6 +1568,151 @@ fn percent_encode(value: &str) -> String {
             }
         })
         .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Currency
+// ---------------------------------------------------------------------------
+
+/// One exchange rate, as the card's row reads it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CurrencyQuote {
+    pub code: String,
+    /// How many `code` one unit of the base buys.
+    pub rate: f64,
+}
+
+impl CurrencyQuote {
+    /// The rate, with as many decimals as it takes to be useful: a yen rate
+    /// needs none, a sterling rate needs four.
+    pub fn rate_text(&self) -> String {
+        if self.rate >= 100.0 {
+            format!("{:.1}", self.rate)
+        } else if self.rate >= 1.0 {
+            format!("{:.3}", self.rate)
+        } else {
+            format!("{:.4}", self.rate)
+        }
+    }
+
+    /// What `amount` of the base currency is worth in this currency.
+    pub fn converted(&self, amount: f64) -> String {
+        let value = amount * self.rate;
+
+        if value >= 1000.0 {
+            format!("{value:.0}")
+        } else if value >= 1.0 {
+            format!("{value:.2}")
+        } else {
+            format!("{value:.4}")
+        }
+    }
+}
+
+/// A currency code as the card writes it: upper-cased ASCII letters, at most
+/// three of them.  Anything that is not a code becomes the default, so a typo
+/// asks about a real currency instead of a request that cannot answer.
+pub fn currency_code(input: &str, default: &str) -> String {
+    let code: String = input
+        .trim()
+        .chars()
+        .filter(char::is_ascii_alphabetic)
+        .take(3)
+        .collect::<String>()
+        .to_uppercase();
+
+    if code.len() == 3 {
+        code
+    } else {
+        default.to_owned()
+    }
+}
+
+/// The base currency a card converts from.
+pub fn currency_base(input: &str) -> String {
+    currency_code(input, DEFAULT_BASE_CURRENCY)
+}
+
+/// The currencies a card converts to: trimmed, upper-cased, de-duplicated, the
+/// base removed, and at most [`MAX_CURRENCIES`] of them.
+pub fn currency_symbols(input: &str, base: &str) -> Vec<String> {
+    let named = if input.trim().is_empty() {
+        DEFAULT_CURRENCIES
+    } else {
+        input
+    };
+    let mut codes: Vec<String> = Vec::new();
+
+    for entry in named.split([',', ' ', '\n']) {
+        let code = currency_code(entry, "");
+
+        if code.is_empty() || code == base || codes.contains(&code) {
+            continue;
+        }
+
+        codes.push(code);
+
+        if codes.len() == MAX_CURRENCIES {
+            break;
+        }
+    }
+
+    if codes.is_empty() {
+        DEFAULT_CURRENCIES
+            .split(',')
+            .map(|code| currency_code(code, DEFAULT_BASE_CURRENCY))
+            .filter(|code| code != base)
+            .collect()
+    } else {
+        codes
+    }
+}
+
+/// The exchange-rate request for a base and its targets.
+pub fn currency_url(base: &str, symbols: &[String]) -> String {
+    format!("{CURRENCY_URL}?from={base}&to={}", symbols.join(","))
+}
+
+/// An amount that makes sense to convert: a positive, finite number, with a
+/// sanity ceiling so a mistyped exponent does not fill the card.
+pub fn currency_amount(amount: f64) -> f64 {
+    if !amount.is_finite() || amount <= 0.0 {
+        1.0
+    } else {
+        amount.clamp(0.0001, 1_000_000_000.0)
+    }
+}
+
+/// Read the rates answer for `symbols`.  A code the bank did not quote is left
+/// out rather than drawn as zero, and a missing or non-numeric rate with it.
+pub fn parse_currency(text: &str, symbols: &[String]) -> Vec<CurrencyQuote> {
+    let Ok(root) = Json::parse(text) else {
+        return Vec::new();
+    };
+    let Some(rates) = root.get("rates") else {
+        return Vec::new();
+    };
+
+    symbols
+        .iter()
+        .filter_map(|code| {
+            let rate = rates.get(code).and_then(Json::as_f64)?;
+
+            (rate.is_finite() && rate > 0.0).then(|| CurrencyQuote {
+                code: code.clone(),
+                rate,
+            })
+        })
+        .collect()
+}
+
+/// The date the bank quoted, when the answer carries one, so the card can say
+/// how old its rates are even on a weekend.
+pub fn currency_date(text: &str) -> Option<String> {
+    Json::parse(text)
+        .ok()
+        .and_then(|root| root.get_str("date").map(str::to_owned))
+        .filter(|date| !date.is_empty())
 }
 
 // ---------------------------------------------------------------------------
@@ -2764,6 +2974,272 @@ pub fn disk_usage(mount: &str) -> Option<DiskUsage> {
         total,
         available,
     })
+}
+
+// ---------------------------------------------------------------------------
+// Picture puzzle
+// ---------------------------------------------------------------------------
+
+/// The smallest and largest puzzle grid a card draws.
+pub const PUZZLE_MIN_GRID: usize = 3;
+pub const PUZZLE_MAX_GRID: usize = 6;
+pub const DEFAULT_PUZZLE_GRID: usize = 3;
+
+/// A sliding picture puzzle: the tiles in reading order, with `0` the gap.
+///
+/// The card draws it and the button handlers move it, but the board is here
+/// because it is the part that can be wrong: a move that swaps two tiles that
+/// are not neighbours, a shuffle that leaves a board no sequence of moves can
+/// solve, a "solved" test that counts a rotated row.  A board starts solved and
+/// is shuffled by legal moves only, so every board the card can make is
+/// solvable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Puzzle {
+    size: usize,
+    /// The tile in each cell, in reading order; `0` is the gap.
+    tiles: Vec<usize>,
+    blank: usize,
+    moves: u32,
+}
+
+impl Puzzle {
+    /// A solved board of `size` by `size`, with the gap in the bottom-right
+    /// corner.  The size is clamped to what a card can draw.
+    pub fn solved(size: usize) -> Self {
+        let size = size.clamp(PUZZLE_MIN_GRID, PUZZLE_MAX_GRID);
+        let count = size * size;
+        let mut tiles: Vec<usize> = (1..count).collect();
+
+        tiles.push(0);
+
+        Self {
+            size,
+            tiles,
+            blank: count - 1,
+            moves: 0,
+        }
+    }
+
+    /// A solvable board shuffled from the solved one with a small deterministic
+    /// generator.  Two cards given the same seed start at the same place, which
+    /// is what makes the shuffle testable; the card seeds it from the clock.
+    pub fn shuffled(size: usize, seed: u64) -> Self {
+        let mut puzzle = Self::solved(size);
+        let count = puzzle.tiles.len();
+
+        // Legal moves from the solved board keep the parity that makes a board
+        // solvable.  A random sequence of neighbours is enough to mix it well.
+        let mut state = seed | 1;
+        let mut last = usize::MAX;
+
+        for _ in 0..count * 32 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+
+            let neighbours = puzzle.neighbours(puzzle.blank);
+
+            if neighbours.is_empty() {
+                break;
+            }
+
+            let choice = (state as usize) % neighbours.len();
+            let neighbour = neighbours[choice];
+
+            // Never immediately undo the move just made; it would waste a
+            // third of the shuffle and can leave an obvious stripe.
+            if neighbour == last {
+                continue;
+            }
+
+            last = puzzle.blank;
+            puzzle.slide(neighbour);
+        }
+
+        if puzzle.is_solved() {
+            // One legal move is a different board and leaves it solvable.
+            if let Some(neighbour) = puzzle.neighbours(puzzle.blank).first().copied() {
+                puzzle.slide(neighbour);
+            }
+        }
+
+        puzzle.moves = 0;
+
+        puzzle
+    }
+
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
+    pub fn tiles(&self) -> &[usize] {
+        &self.tiles
+    }
+
+    pub fn blank(&self) -> usize {
+        self.blank
+    }
+
+    pub fn moves(&self) -> u32 {
+        self.moves
+    }
+
+    /// The tile in a cell, `0` for the gap.
+    pub fn tile(&self, index: usize) -> usize {
+        self.tiles.get(index).copied().unwrap_or(0)
+    }
+
+    /// The line under the board: what a person has done, or that they are done.
+    pub fn status_text(&self) -> String {
+        if !self.is_solved() {
+            return match self.moves {
+                0 => "Click a tile beside the gap".to_owned(),
+                1 => "1 move".to_owned(),
+                moves => format!("{moves} moves"),
+            };
+        }
+
+        if self.moves == 0 {
+            "Solved — click a tile to play".to_owned()
+        } else {
+            format!("Solved in {} moves 🎉", self.moves)
+        }
+    }
+
+    /// Whether every tile is where a solved board has it.
+    pub fn is_solved(&self) -> bool {
+        let last = self.tiles.len() - 1;
+
+        self.tiles.iter().enumerate().all(|(index, tile)| {
+            if index == last {
+                *tile == 0
+            } else {
+                *tile == index + 1
+            }
+        })
+    }
+
+    /// Move the tile at `index` into the gap when it is a neighbour.  Returns
+    /// whether a tile moved, so a click on a distant tile is not a move.
+    pub fn slide(&mut self, index: usize) -> bool {
+        if !self.neighbours(self.blank).contains(&index) {
+            return false;
+        }
+
+        self.tiles.swap(index, self.blank);
+        self.blank = index;
+        self.moves = self.moves.saturating_add(1);
+
+        true
+    }
+
+    /// The cells a tile at `index` can move into: the gap when it is adjacent.
+    pub fn can_slide(&self, index: usize) -> bool {
+        self.neighbours(index).contains(&self.blank)
+    }
+
+    fn neighbours(&self, index: usize) -> Vec<usize> {
+        let size = self.size;
+        let row = index / size;
+        let column = index % size;
+        let mut cells = Vec::with_capacity(4);
+
+        if row > 0 {
+            cells.push(index - size);
+        }
+        if row + 1 < size {
+            cells.push(index + size);
+        }
+        if column > 0 {
+            cells.push(index - 1);
+        }
+        if column + 1 < size {
+            cells.push(index + 1);
+        }
+
+        cells
+    }
+}
+
+/// The square a puzzle board is drawn in, centred in whatever space the card
+/// gives it: the side of the square, its top-left corner, and one tile.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PuzzleBounds {
+    pub side: f64,
+    pub x: f64,
+    pub y: f64,
+    pub tile: f64,
+}
+
+/// The board's square inside a `width` by `height` area.  A board is square
+/// because a tile is, and it is centred so a card wider than it is tall leaves
+/// equal margins rather than a stripe at one edge.
+pub fn puzzle_bounds(width: f64, height: f64, grid: usize) -> PuzzleBounds {
+    let grid = grid.clamp(PUZZLE_MIN_GRID, PUZZLE_MAX_GRID) as f64;
+    let width = if width.is_finite() {
+        width.max(0.0)
+    } else {
+        0.0
+    };
+    let height = if height.is_finite() {
+        height.max(0.0)
+    } else {
+        0.0
+    };
+    let side = width.min(height);
+
+    PuzzleBounds {
+        side,
+        x: (width - side) / 2.0,
+        y: (height - side) / 2.0,
+        tile: if side > 0.0 { side / grid } else { 0.0 },
+    }
+}
+
+/// The cell under a point in a `width` by `height` area, or `None` for the
+/// margin outside the square board.
+pub fn puzzle_cell(width: f64, height: f64, grid: usize, x: f64, y: f64) -> Option<usize> {
+    let bounds = puzzle_bounds(width, height, grid);
+
+    if bounds.tile <= 0.0
+        || x < bounds.x
+        || y < bounds.y
+        || x >= bounds.x + bounds.side
+        || y >= bounds.y + bounds.side
+    {
+        return None;
+    }
+
+    let column = ((x - bounds.x) / bounds.tile).floor() as usize;
+    let row = ((y - bounds.y) / bounds.tile).floor() as usize;
+
+    (row < grid && column < grid).then_some(row * grid + column)
+}
+
+/// The picture a puzzle card plays on: a file it was given, or the first
+/// picture in a folder it was given.  A card with no picture still draws a
+/// numbered board, so the game works without one.
+pub fn puzzle_image(input: &str) -> Option<PathBuf> {
+    let input = input.trim();
+
+    if input.is_empty() {
+        return None;
+    }
+
+    let path = PathBuf::from(input);
+
+    if path.is_file() {
+        return photo_extensions_ok(&path).then_some(path);
+    }
+
+    photo_files(&[path]).into_iter().next()
+}
+
+fn photo_extensions_ok(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .is_some_and(|extension| PHOTO_EXTENSIONS.contains(&extension.as_str()))
 }
 
 // ---------------------------------------------------------------------------

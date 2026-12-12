@@ -49,6 +49,7 @@ fn the_catalogue_is_the_kind_table_the_cards_draw_from() {
         "reminders",
         "world-clock",
         "stocks",
+        "currency",
         "now-playing",
         "visualizer",
         "media",
@@ -56,10 +57,12 @@ fn the_catalogue_is_the_kind_table_the_cards_draw_from() {
         "files",
         "news",
         "system",
+        "cpu-meter",
         "custom",
         "pomodoro",
         "actions",
         "disk",
+        "picture-puzzle",
     ] {
         let info = catalogue::kind(name).unwrap_or_else(|| panic!("{name} is catalogued"));
 
@@ -293,5 +296,105 @@ fn the_interactive_kinds_are_described_and_checked() {
     assert!(
         rounds.iter().any(|issue| issue.message.contains("1..12")),
         "{rounds:?}"
+    );
+}
+
+#[test]
+fn the_windows_gadget_kinds_are_described_and_grouped() {
+    let currency = catalogue::describe("currency").expect("a currency description");
+    let cpu = catalogue::describe("cpu").expect("the cpu-meter alias is described");
+    let puzzle = catalogue::describe("picture-puzzle").expect("a puzzle description");
+
+    for key in ["base", "symbols", "amount"] {
+        assert!(currency.contains(key), "{key} is documented: {currency}");
+    }
+
+    assert!(currency.contains("USD"), "the base default is named");
+    assert!(cpu.contains("gauges") && cpu.contains("bars"), "{cpu}");
+
+    for key in ["style", "show-memory?", "show-swap?"] {
+        assert!(cpu.contains(key), "{key} is documented: {cpu}");
+    }
+
+    for key in ["path", "grid", "shuffle?", "numbers?"] {
+        assert!(puzzle.contains(key), "{key} is documented: {puzzle}");
+    }
+
+    // The gallery groups kinds by what they are for, and every new kind is in
+    // one of its headings.
+    let gallery = catalogue::gallery();
+
+    for heading in catalogue::CATEGORIES {
+        assert!(
+            gallery.contains(heading),
+            "{heading} is a heading: {gallery}"
+        );
+    }
+
+    for name in ["currency", "cpu-meter", "picture-puzzle"] {
+        assert!(gallery.contains(name), "{name} is in the gallery");
+    }
+
+    // A Windows name is another way to ask for the card that answers it.
+    for (alias, name) in [
+        ("fx", "currency"),
+        ("exchange", "currency"),
+        ("cpu", "cpu-meter"),
+        ("meter", "cpu-meter"),
+        ("puzzle", "picture-puzzle"),
+        ("slide-puzzle", "picture-puzzle"),
+        ("feed-headlines", "news"),
+        ("slide-show", "photos"),
+        ("slideshow", "photos"),
+        ("recycle-bin", "disk"),
+        ("forecast", "weather"),
+    ] {
+        assert_eq!(
+            catalogue::kind(alias).map(|info| info.name),
+            Some(name),
+            "{alias} is {name}"
+        );
+    }
+}
+
+#[test]
+fn the_new_kinds_are_checked_like_the_old_ones() {
+    let clean = catalogue::check(&[
+        card(
+            "currency",
+            &[
+                ("base", text("EUR")),
+                ("symbols", text("USD,GBP,JPY")),
+                ("amount", SchemeValue::Number(50.0)),
+            ],
+        ),
+        card("cpu-meter", &[("style", text("bars"))]),
+        card("picture-puzzle", &[("grid", SchemeValue::Integer(4))]),
+    ]);
+
+    assert_eq!(clean, Vec::new(), "{clean:?}");
+
+    // A value a card clamps is a warning, and a choice outside its set is one
+    // too; the new kinds are no exception.
+    let grid = catalogue::check(&[card("picture-puzzle", &[("grid", SchemeValue::Integer(9))])]);
+
+    assert!(
+        grid.iter().any(|issue| issue.message.contains("3..6")),
+        "{grid:?}"
+    );
+
+    let style = catalogue::check(&[card("cpu-meter", &[("style", text("dials"))])]);
+
+    assert!(
+        style.iter().any(|issue| issue.message.contains("gauges")),
+        "{style:?}"
+    );
+
+    let base = catalogue::check(&[card("currency", &[("base", SchemeValue::Bool(true))])]);
+
+    assert!(
+        base.iter()
+            .any(|issue| issue.message.contains("wants text")),
+        "{base:?}"
     );
 }

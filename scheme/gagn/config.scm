@@ -53,8 +53,8 @@
             frost
             card
             clock calendar weather battery notes reminders world-clock stocks
-            now-playing visualizer media photos files news system custom
-            pomodoro actions disk))
+            currency now-playing visualizer media photos files news system
+            cpu-meter custom pomodoro actions disk picture-puzzle))
 
 ;; ---------------------------------------------------------------------------
 ;; Keywords and alists
@@ -193,9 +193,9 @@ Every kind is in the catalogue `src/catalogue.rs' describes, and
 `gagn --describe-widget KIND' prints the same table for one of them.
 
 KIND is one of 'clock, 'calendar, 'weather, 'battery, 'notes, 'reminders,
-'world-clock, 'stocks, 'now-playing, 'visualizer, 'media, 'photos, 'files,
-'news, 'system, 'custom, 'pomodoro, 'actions or 'disk, or a kind a later gagn
-adds.  X and Y are the
+'world-clock, 'stocks, 'currency, 'now-playing, 'visualizer, 'media, 'photos,
+'files, 'news, 'system, 'cpu-meter, 'custom, 'pomodoro, 'actions, 'disk or
+'picture-puzzle, or a kind a later gagn adds.  X and Y are the
 card's distance from ANCHOR's edges on MONITOR (\"default\" or a connector such
 as \"DP-1\").  ANCHOR is where the card is pinned -- 'top-left (the default),
 'top, 'top-right, 'left, 'center, 'right, 'bottom-left, 'bottom or
@@ -255,6 +255,7 @@ and no two cards may share one; `gagn --check' reports a repeat, and
 (define-kind reminders 'reminders)
 (define-kind world-clock 'world-clock)
 (define-kind stocks 'stocks)
+(define-kind currency 'currency)
 (define-kind now-playing 'now-playing)
 (define-kind visualizer 'visualizer)
 (define-kind media 'media)
@@ -262,10 +263,12 @@ and no two cards may share one; `gagn --check' reports a repeat, and
 (define-kind files 'files)
 (define-kind news 'news)
 (define-kind system 'system)
+(define-kind cpu-meter 'cpu-meter)
 (define-kind custom 'custom)
 (define-kind pomodoro 'pomodoro)
 (define-kind actions 'actions)
 (define-kind disk 'disk)
+(define-kind picture-puzzle 'picture-puzzle)
 
 ;; ---------------------------------------------------------------------------
 ;; The entry point

@@ -1368,3 +1368,136 @@ fn clearing_the_done_rows_is_the_only_thing_it_removes() {
     );
     assert_eq!(reminders.clear_done(), 0, "nothing left to clear");
 }
+
+#[test]
+fn a_currency_card_reads_the_banks_answer() {
+    // A code is upper-cased and anything that is not one becomes the default.
+    assert_eq!(widgets::currency_base(" eur "), "EUR");
+    assert_eq!(widgets::currency_base("x"), "USD");
+    assert_eq!(widgets::currency_base(""), "USD");
+
+    // The base is removed, repeats are dropped, and the list has a ceiling.
+    let symbols = widgets::currency_symbols("usd, gbp,gbp, jpy, eur, chf, sek, nok", "USD");
+
+    assert_eq!(symbols, ["GBP", "JPY", "EUR", "CHF", "SEK", "NOK"]);
+    assert_eq!(
+        widgets::currency_url("USD", &symbols),
+        "https://api.frankfurter.app/latest?from=USD&to=GBP,JPY,EUR,CHF,SEK,NOK"
+    );
+
+    let answer = r#"{"amount":1.0,"base":"USD","date":"2024-01-05",
+        "rates":{"EUR":0.91,"GBP":0.79,"JPY":144.4,"CHF":0.0}}"#;
+    let quotes = widgets::parse_currency(answer, &symbols);
+
+    // A code the bank did not quote, and one quoted as zero, are left out
+    // rather than drawn as a rate nobody can use.
+    assert_eq!(quotes.len(), 3);
+    assert_eq!(quotes[0].code, "GBP");
+    assert_eq!(quotes[0].rate_text(), "0.7900");
+    assert_eq!(quotes[0].converted(100.0), "79.00");
+    assert_eq!(quotes[1].rate_text(), "144.4");
+    assert_eq!(
+        widgets::currency_date(answer).as_deref(),
+        Some("2024-01-05")
+    );
+    assert!(widgets::parse_currency("not json", &symbols).is_empty());
+
+    // An amount has to be a positive, sane number to convert.
+    assert_eq!(widgets::currency_amount(0.0), 1.0);
+    assert_eq!(widgets::currency_amount(f64::NAN), 1.0);
+    assert_eq!(widgets::currency_amount(-4.0), 1.0);
+    assert_eq!(widgets::currency_amount(12.5), 12.5);
+}
+
+#[test]
+fn a_puzzle_is_solvable_by_legal_moves_only() {
+    let solved = widgets::Puzzle::solved(3);
+
+    assert!(solved.is_solved());
+    assert_eq!(solved.blank(), 8);
+    assert_eq!(solved.tiles().to_vec(), vec![1, 2, 3, 4, 5, 6, 7, 8, 0]);
+    assert!(solved.status_text().contains("Solved"));
+
+    let mut puzzle = widgets::Puzzle::shuffled(3, 42);
+
+    assert!(!puzzle.is_solved());
+    assert_eq!(puzzle.size(), 3);
+    assert_eq!(puzzle.tiles().len(), 9);
+    assert_eq!(puzzle.moves(), 0);
+
+    // A board is always a permutation with exactly one gap.
+    let mut sorted = puzzle.tiles().to_vec();
+
+    sorted.sort();
+    assert_eq!(sorted, vec![0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(puzzle.tiles().iter().filter(|tile| **tile == 0).count(), 1);
+
+    // A click on a tile that is not beside the gap changes nothing.
+    let before = puzzle.clone();
+    let far = (0..9)
+        .find(|cell| *cell != puzzle.blank() && !puzzle.can_slide(*cell))
+        .expect("a distant tile");
+
+    assert!(!puzzle.slide(far));
+    assert_eq!(puzzle, before);
+    assert_eq!(puzzle.moves(), 0);
+
+    // A neighbour slides into the gap and is counted.
+    let neighbour = (0..9)
+        .find(|cell| puzzle.can_slide(*cell))
+        .expect("a neighbour");
+
+    assert!(puzzle.slide(neighbour));
+    assert_eq!(puzzle.moves(), 1);
+    assert_eq!(puzzle.blank(), neighbour);
+    assert!(puzzle.status_text().contains("1 move"));
+
+    // Sliding the tile back undoes the move; the board returns to the shuffle
+    // it started from, moves still counted.
+    assert!(puzzle.slide(before.blank()));
+    assert_eq!(puzzle.tiles(), before.tiles());
+    assert_eq!(puzzle.blank(), before.blank());
+    assert_eq!(puzzle.moves(), 2);
+    assert!(!puzzle.is_solved());
+    assert!(puzzle.status_text().contains("2 moves"));
+}
+
+#[test]
+fn a_puzzle_click_maps_to_the_tile_under_it() {
+    let bounds = widgets::puzzle_bounds(400.0, 200.0, 3);
+
+    // A square board is centred in a wide card.
+    assert_eq!(bounds.side, 200.0);
+    assert_eq!(bounds.x, 100.0);
+    assert_eq!(bounds.y, 0.0);
+    assert!((bounds.tile - 200.0 / 3.0).abs() < 1e-9);
+
+    assert_eq!(widgets::puzzle_cell(400.0, 200.0, 3, 150.0, 50.0), Some(0));
+    assert_eq!(widgets::puzzle_cell(400.0, 200.0, 3, 290.0, 190.0), Some(8));
+    // The margin beside the board is not a tile.
+    assert_eq!(widgets::puzzle_cell(400.0, 200.0, 3, 10.0, 10.0), None);
+    assert_eq!(widgets::puzzle_cell(400.0, 200.0, 3, 250.0, 250.0), None);
+}
+
+#[test]
+fn a_card_can_ask_for_a_layer_and_a_lock() {
+    let locked = config(
+        "clock",
+        &[("locked?", SchemeValue::Bool(true)), ("layer", text("top"))],
+    );
+    let plain = config("clock", &[]);
+
+    assert!(locked.locked());
+    assert_eq!(locked.layer(), widgets::CardLayer::Top);
+    assert!(!plain.locked());
+    assert_eq!(plain.layer(), widgets::CardLayer::Bottom);
+    assert_eq!(
+        widgets::CardLayer::from_name("overlay"),
+        Some(widgets::CardLayer::Overlay)
+    );
+    assert_eq!(
+        widgets::CardLayer::from_name("Background"),
+        Some(widgets::CardLayer::Background)
+    );
+    assert_eq!(widgets::CardLayer::from_name("nowhere"), None);
+}

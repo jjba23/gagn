@@ -95,7 +95,7 @@ Everything below is one small program and one settings file.  The sections are
 in the order a new desktop is built: what the cards are, what they do when you
 touch them, where they sit, and how they are described.
 
-** Nineteen kinds of card
+** Twenty-two kinds of card
 
 Everything a desktop asks for, and no more:
 
@@ -103,12 +103,15 @@ Everything a desktop asks for, and no more:
 | Notes        | Reminders    | World Clock | Stocks      |
 | Now Playing  | Visualizer   | Media       | Photos      |
 | Files        | News         | System      | Custom      |
-| Pomodoro     | Actions      | Storage     |             |
+| Pomodoro     | Actions      | Storage     | Currency    |
+| CPU Meter    | Picture Puzzle |           |             |
 
 Each is a real card and not a mock-up: the calendar lays a month out
 Monday-first with ISO week numbers, the visualizer drives one =cava= process,
 Now Playing follows an MPRIS player, System reads =/proc=, Custom runs a
-command and shows what it prints, Storage reads each mount's =statvfs= and
+command and shows what it prints, Storage reads each mount's =statvfs=,
+Currency reads the European Central Bank's reference rates, CPU Meter draws the
+two dials a Windows 7 desktop had, Picture Puzzle is a sliding puzzle, and
 Pomodoro is a focus timer with a start, a pause, a skip and a reset.
 
 ** Cards you can actually use
@@ -264,10 +267,10 @@ sudo apt install cargo rustc pkg-config libgtk-4-dev libgtk4-layer-shell-dev \
                  guile-3.0-dev libwayland-dev libglib2.0-dev
 
 ln -s packaging/debian debian
-dpkg-buildpackage -b -uc -us       # -> ../gagn_0.7.1-1_amd64.deb
+dpkg-buildpackage -b -uc -us       # -> ../gagn_0.8.0-1_amd64.deb
 rm debian
 
-sudo apt install ../gagn_0.7.1-1_amd64.deb
+sudo apt install ../gagn_0.8.0-1_amd64.deb
 #+end_src
 
 Two caveats, both about the toolchain rather than about gagn: the crate needs
@@ -329,8 +332,8 @@ source directory, so make one from the tag:
 #+begin_src sh
 topdir=$(mktemp -d)
 mkdir -p "$topdir/SOURCES"
-git archive --format=tar.gz --prefix=gagn-0.7.1/ \
-    -o "$topdir/SOURCES/gagn-0.7.1.tar.gz" HEAD
+git archive --format=tar.gz --prefix=gagn-0.8.0/ \
+    -o "$topdir/SOURCES/gagn-0.8.0.tar.gz" HEAD
 rpmbuild -bb --define "_topdir $topdir" packaging/opensuse/gagn.spec
 #+end_src
 
@@ -420,7 +423,7 @@ and =GAGN_SCHEME_DIR= overrides both.
 ** Check that it arrived
 
 #+begin_src sh
-gagn --version            # gagn 0.7.1
+gagn --version            # gagn 0.8.0
 gagn --print-cards        # the cards your settings describe, no display needed
 #+end_src
 
@@ -479,7 +482,7 @@ gagn --check
 #+end_src
 
 #+begin_example
-gagn 0.7.1 · /home/joe/.config/gagn/settings.scm
+gagn 0.8.0 · /home/joe/.config/gagn/settings.scm
 skin foreground=none background=#181b22 accent=#7aa2f7 border_color=rgba(255, 255, 255, 0.09) radius=14 opacity=0.92 blur=20 shine=0.3 reflection=0.1 flare=0.4 font=none font_size=none frost=off
 2 card(s)
 card 0: clock (widget-clock-0) at (40, 64) 220x240 on default, size medium, anchor top-left
@@ -499,8 +502,9 @@ come and go.
 
 Three more things a new desktop usually wants:
 
-- =gagn --list-widgets= and =gagn --describe-widget KIND= are the catalogue,
-  with every option and its default, and neither needs a display.
+- =gagn --list-widgets=, =gagn --gallery= and =gagn --describe-widget KIND= are
+  the catalogue, with every option and its default, and none of them needs a
+  display.
 - A card's =⋮= menu has =Refresh now=, =Reset position= and =Hide this
   widget=; =gagn --widgets= lists the cards the running program is drawing.
 - The [[*Troubleshooting][troubleshooting table]] has the three or four things that usually go wrong.
@@ -525,6 +529,7 @@ Usage: gagn [OPTIONS]
 | =--print-cards=     | print the decoded cards and skin and exit, with no display                      |
 | =--check=           | check the cards against the widget catalogue; errors exit non-zero                |
 | =--list-widgets=    | list every widget kind, its size and its cadence, with no display                |
+| =--gallery=         | list the kinds grouped by what they are for, with no display                     |
 | =--describe-widget KIND= | explain one kind and every option it reads, with no display                 |
 | =--toggle=          | flip the cards of the running gagn and exit                                      |
 | =--show=            | show the cards of the running gagn and exit                                      |
@@ -789,10 +794,11 @@ whole surface.  That is the compositor's rectangle, not the card's.
 
 ** Cards and where they go
 
-Nineteen constructors: =clock=, =calendar=, =weather=, =battery=, =notes=,
-=reminders=, =world-clock=, =stocks=, =now-playing=, =visualizer=, =media=,
-=photos=, =files=, =news=, =system=, =custom=, =pomodoro=, =actions= and
-=disk=.  A kind this build has no constructor for is still expressible with
+Twenty-two constructors: =clock=, =calendar=, =weather=, =battery=, =notes=,
+=reminders=, =world-clock=, =stocks=, =currency=, =now-playing=,
+=visualizer=, =media=, =photos=, =files=, =news=, =system=, =cpu-meter=,
+=custom=, =pomodoro=, =actions=, =disk= and =picture-puzzle=.  A kind this
+build has no constructor for is still expressible with
 =(card 'kind #:option value ...)=.
 
 Every card takes the same placement keys:
@@ -824,15 +830,16 @@ A card that names no size takes its kind's standard size:
 | Kind        | Size      | Kind        | Size      |
 |-------------+-----------+-------------+-----------|
 | clock       | 220 × 240 | stocks      | 340 × 280 |
-| calendar    | 340 × 330 | now-playing | 340 × 220 |
-| weather     | 340 × 220 | visualizer  | 360 × 220 |
-| battery     | 240 × 180 | media       | 360 × 260 |
-| notes       | 340 × 260 | photos      | 280 × 260 |
-| reminders   | 340 × 300 | files       | 320 × 260 |
-| world-clock | 260 × 260 | news        | 340 × 300 |
-| system      | 280 × 280 | custom      | 320 × 220 |
+| calendar    | 340 × 330 | currency    | 320 × 220 |
+| weather     | 340 × 220 | now-playing | 340 × 220 |
+| battery     | 240 × 180 | visualizer  | 360 × 220 |
+| notes       | 340 × 260 | media       | 360 × 260 |
+| reminders   | 340 × 300 | photos      | 280 × 260 |
+| world-clock | 260 × 260 | files       | 320 × 260 |
+| system      | 280 × 280 | news        | 340 × 300 |
+| cpu-meter   | 280 × 240 | custom      | 320 × 220 |
 | pomodoro    | 300 × 240 | actions     | 300 × 220 |
-| disk        | 300 × 220 |             |           |
+| disk        | 300 × 220 | picture-puzzle | 300 × 300 |
 
 ** What every card understands
 
@@ -847,6 +854,8 @@ These live in the card's =options= alist and work on every kind:
 | =#:interval=                                            | refresh cadence in seconds; =0= paints once              |
 | =#:header?=                                             | =#f= draws the card without its title; the grip stays  |
 | =#:transparent?=                                        | =#t= drops the background, border and shadow            |
+| =#:locked?=                                             | =#t= keeps the card where it is; its grip no longer drags it |
+| =#:layer=                                               | =background=, =bottom= (default), =top= or =overlay=; =top= and =overlay= put the card over windows |
 | =#:on-click=, =#:on-click-middle=, =#:on-click-right=   | a command to run                                        |
 | =#:on-scroll-up=, =#:on-scroll-down=                    | a command to run                                        |
 | =#:foreground=, =#:background=, =#:accent=, =#:opacity=, =#:blur=, =#:radius=, =#:shine=, =#:reflection=, =#:flare= | the skin keys above, for this card only |
@@ -858,24 +867,27 @@ not name still comes from the skin.
 
 | Kind                  | Keys                                                    | What they mean                                                            |
 |-----------------------+---------------------------------------------------------+---------------------------------------------------------------------------|
-| clock                 | =#:style=, =#:format=, =#:date-format=, =#:show-seconds?=, =#:timezone= | ='digital= for a digital face; two =strftime= patterns; the face's zone |
+| clock                 | =#:style=, =#:format=, =#:date-format=, =#:show-seconds?=, =#:show-date?=, =#:timezone= | ='digital= for a digital face; two =strftime= patterns; the face's zone |
 | calendar              | =#:show-week-numbers?=                                  | an ISO week column                                                        |
 | weather               | =#:latitude=, =#:longitude=, =#:location=, =#:units=, =#:forecast-days= | the place (coordinates may be numbers), ="metric"= or ="imperial"=, and how many days under today |
 | battery               | =#:device=, =#:warning=, =#:critical=                   | a sysfs device name and two percentages that colour the reading            |
 | notes                 | =#:file=, =#:text=                                      | the file to show, else the text, else what to write                        |
 | reminders             | =#:items=                                               | comma or newline separated; a row starting with =[x]= is done        |
 | world-clock           | =#:cities=, =#:day-night?=                              | ~"Name=Zone"~ entries separated by commas; a day/night mark                |
-| stocks                | =#:symbols=                                             | tickers separated by commas                                                |
+| stocks                | =#:symbols=, =#:show-spark?=                            | tickers separated by commas; the day's sparkline               |
 | now-playing, media    | =#:player=                                              | the MPRIS player to follow, by name                                        |
 | visualizer            | =#:bars=, =#:framerate=, =#:mirror?=, =#:peaks?=        | the cava columns, its frame rate, and two marks                            |
-| photos                | =#:path=, =#:paths=, =#:limit=                          | a folder, several folders, and the most pictures to gather                  |
+| photos                | =#:path=, =#:paths=, =#:limit=, =#:fit=                  | a folder, several folders, the most pictures to gather, and =cover= or =contain= |
 | files                 | =#:file=, =#:limit=                                     | an XBEL recent-files list (the desktop's own by default), and how many rows |
 | news                  | =#:feeds=, =#:url=, =#:limit=                           | RSS/Atom feeds and how many headlines                                      |
-| system                | none                                                    | the machine's own readings; no options                                      |
+| system                | =#:show-load?=, =#:show-uptime?=                        | the machine's own readings, and which of the two lines to draw              |
 | custom                | =#:exec=, =#:empty=, =#:interval=                       | the command to run, what to say when it prints nothing, and its cadence     |
 | pomodoro              | =#:focus=, =#:break=, =#:long-break=, =#:rounds=, =#:auto?=, =#:start?= | the minutes in each phase, focus sessions per cycle, whether the next phase starts by itself, and whether the timer is already running |
 | actions               | =#:actions=, =#:columns=                                | =Label=command= entries separated by commas or newlines, and buttons per row |
-| disk                  | =#:mounts=, =#:limit=                                   | mount points to read (the first two by default) and how many to draw        |
+| disk                  | =#:mounts=, =#:limit=, =#:critical=                     | mount points to read (the first two by default), how many to draw, and the percentage that colours one |
+| currency              | =#:base=, =#:symbols=, =#:amount=                       | the currency the amount is in, the currencies to convert to, and how much  |
+| cpu-meter             | =#:style=, =#:show-memory?=, =#:show-swap?=             | ='gauges= or ="bars"=, and whether memory and swap join the CPU reading    |
+| picture-puzzle        | =#:path=, =#:grid=, =#:shuffle?=, =#:numbers?=          | a picture or folder, tiles per side (3 to 6), whether to scramble it, and whether to number the tiles |
 
 Paths in a settings file (=notes=, =photos=, =custom=) are taken literally:
 =gagn= does not expand =~=, so write =/home/you/todo.md= rather than
@@ -910,6 +922,15 @@ Some examples of the ones with a personality:
 
 ;; how much room is left, where it matters
 (disk #:mounts "/,/home" #:limit 2)
+
+;; exchange rates, from the European Central Bank's reference rates
+(currency #:base "EUR" #:symbols "USD,GBP,JPY" #:amount 100)
+
+;; the Windows CPU meter, as two dials
+(cpu-meter #:style 'gauges #:show-memory? #t)
+
+;; a sliding puzzle over a picture, or over numbered tiles
+(picture-puzzle #:path "/home/joe/Pictures/coast.jpg" #:grid 3)
 #+end_src
 
 The =pomodoro= timer is runtime state: it starts when you press =Start= (or at
@@ -927,12 +948,13 @@ Every card has a cadence that suits its reading, and =#:interval= overrules it.
 | Cadence  | Kinds                                                                |
 |----------+----------------------------------------------------------------------|
 | 1 s      | clock, media, pomodoro (while the timer runs)                          |
+| 2 s      | cpu-meter                                                             |
 | 5 s      | now-playing, system                                                   |
 | 30 s     | battery, world-clock, photos (notes with a =#:file=)                    |
 | 60 s     | calendar, files, disk                                                 |
 | 300 s    | stocks, custom (never faster than 5 s)                                 |
-| 1800 s   | weather, news                                                         |
-| once     | notes without a file, reminders, visualizer, actions                   |
+| 1800 s   | weather, currency, news                                               |
+| once     | notes without a file, reminders, visualizer, actions, picture-puzzle   |
 
 ** Keys nothing owns
 
@@ -959,7 +981,7 @@ gagn --check --config ~/.config/gagn/settings.scm
 #+end_src
 
 #+begin_example
-gagn 0.7.1 · /home/joe/.config/gagn/settings.scm
+gagn 0.8.0 · /home/joe/.config/gagn/settings.scm
 card 0: clock (home-clock) at (40, 64) 220x240 on default, size medium, anchor top-left
 card 1: weather (widget-weather-1) at (40, 320) 340x220 on default, size medium, anchor top-left
 2 card(s)
@@ -979,14 +1001,18 @@ come from, a settings file or a =widgets.json= snapshot, and naming a
 empty desktop.  Only errors exit non-zero, so =--check= can run in a keybinding
 or a build without a favourite typo failing the build.
 
-=--list-widgets= and =--describe-widget= are the catalogue itself, and neither
-needs Guile, a display or a settings file:
+=--list-widgets=, =--gallery= and =--describe-widget= are the catalogue itself,
+and none of them needs Guile, a display or a settings file:
 
 #+begin_src sh
 gagn --list-widgets
+gagn --gallery
 gagn --describe-widget weather
 #+end_src
 
+=--gallery= files the same kinds under what they are for -- Time, Information,
+System, Media, Productivity and Play -- so a person can browse the way a
+desktop gadget gallery lets them, instead of reading a flat table.
 =--describe-widget= prints the kind's size and cadence, every option it reads,
 the type and default of each, and the common options every card takes.  The
 same table is what =--check= measures the file against, so the documentation

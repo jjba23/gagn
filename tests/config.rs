@@ -311,7 +311,10 @@ fn every_kind_has_a_constructor(guile: &Guile, directory: &Path) {
                           (visualizer) (media) (photos) (files) (news)
                           (system) (custom) (pomodoro)
                           (actions #:actions "Reload=gagn --reload")
-                          (disk #:mounts "/" #:limit 1)))
+                          (disk #:mounts "/" #:limit 1)
+                          (currency #:base "EUR" #:symbols "USD,GBP")
+                          (cpu-meter #:style "bars")
+                          (picture-puzzle #:grid 4)))
 "#,
     );
     let snapshot = settings::read(guile, &path).expect("every kind is drawn");
@@ -343,6 +346,9 @@ fn every_kind_has_a_constructor(guile: &Guile, directory: &Path) {
             "pomodoro",
             "actions",
             "disk",
+            "currency",
+            "cpu-meter",
+            "picture-puzzle",
         ]
     );
 
@@ -353,6 +359,15 @@ fn every_kind_has_a_constructor(guile: &Guile, directory: &Path) {
         &SchemeValue::Text("Reload=gagn --reload".to_owned())
     );
     assert_eq!(option(&snapshot, 18, "limit"), &SchemeValue::Integer(1));
+    assert_eq!(
+        option(&snapshot, 19, "base"),
+        &SchemeValue::Text("EUR".to_owned())
+    );
+    assert_eq!(
+        option(&snapshot, 20, "style"),
+        &SchemeValue::Text("bars".to_owned())
+    );
+    assert_eq!(option(&snapshot, 21, "grid"), &SchemeValue::Integer(4));
 
     // Every row is a kind this build can draw at the size its kind has.
     for card in &snapshot.cards {
